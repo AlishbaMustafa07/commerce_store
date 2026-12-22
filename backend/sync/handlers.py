@@ -30,7 +30,9 @@ def prepare(job):
                 raise RateLimited("eBay's daily limit of changes to this listing is reached.", retry_after=ebay.seconds_to_reset())
         return {"listing_variant_id": lv.pk, "quantity": qty,
                 **({"idempotency_key": job.idempotency_key} if job.channel_account.channel == "shopify" else {})}
-    if job.type in ("publish", "end_listing", "check_listing"):
+    if job.type in ("publish", "end_listing", "check_listing", "accept_order"):
+        if job.type == "accept_order":
+            return {"external_order_id": p["external_order_id"], "line_ids": p["line_ids"]}
         return {"listing_id": p["listing_id"]}
     if job.type == "import_orders":
         return {"since": p.get("since") or job.channel_account.settings.get("orders_cursor")}
@@ -51,6 +53,7 @@ def finish(job, result):
         if account.channel == "ebay":
             from . import ebay
             ebay.record(account, lv.listing_id)
+        _remember_import(account, result)
     elif job.type == "publish":
         _finish_publish(job, result)
     elif job.type == "check_listing":
@@ -73,7 +76,11 @@ def finish(job, result):
         failed = 0
         for order in result["orders"]:
             try:
-                ingest_order(account, order)
+                saved, _ = ingest_order(account, order)
+                if order.get("needs_acceptance") and saved.status != "oversold":
+                    from .engine import enqueue  # accept what we can fill; an oversold order is left for the seller to decide
+                    enqueue(account, "accept_order", f"accept:{account.pk}:{order['external_id']}",
+                            {"external_order_id": order["external_id"], "line_ids": order["line_ids"]})
             except Exception:  # noqa: BLE001 - one bad order must not block the rest
                 failed += 1
                 log.exception("Could not import order %s from %s", order.get("external_id"), account.pk)
@@ -94,12 +101,27 @@ def finish(job, result):
         Order.objects.filter(pk=shipment.order_id, status__in=[OrderStatus.NEW, OrderStatus.ACCEPTED, OrderStatus.OVERSOLD]).update(status=OrderStatus.SHIPPED)
 
 
+def _remember_import(account, result):
+    """Best Buy checks offers after accepting them. Remember the import so a failure is noticed later."""
+    if account.channel != "bestbuy" or not (result or {}).get("import_id"):
+        return
+    from apps.channels.models import ChannelAccount
+    from django.db import transaction
+    with transaction.atomic():
+        a = ChannelAccount.objects.select_for_update().get(pk=account.pk)
+        pending = (a.settings.get("pending_imports") or [])[-49:]
+        a.settings["pending_imports"] = pending + [{"id": result["import_id"], "at": timezone.now().isoformat()}]
+        a.save(update_fields=["settings"])
+
+
 def _finish_publish(job, result):
     from apps.listings.models import Listing, ListingStatus, ListingVariant
     listing = Listing.objects.select_related("channel_account").get(pk=job.payload["listing_id"])
-    if listing.channel_account.channel == "amazon":  # Amazon checks the item after accepting it
+    if listing.channel_account.channel in ("amazon", "bestbuy"):  # the channel checks the item after accepting it
         listing.external_id, listing.status, listing.errors = result["external_id"], ListingStatus.IN_REVIEW, []
-        listing.save(update_fields=["external_id", "status", "errors"])
+        if result.get("import_id"):
+            listing.content = {**listing.content, "import_id": result["import_id"]}
+        listing.save(update_fields=["external_id", "status", "errors", "content"])
         for lv in listing.variants.select_related("variant"):
             sku = result["skus"].get(str(lv.pk))
             if sku:
@@ -132,7 +154,7 @@ def failed(job, message, alert=True):
     account = job.channel_account
     names = {"update_stock": "A stock update", "update_price": "A price update", "send_tracking": "Sending tracking",
              "import_orders": "Checking for new orders", "import_products": "Importing products",
-             "publish": "Publishing a listing", "end_listing": "Ending a listing", "check_listing": "Checking a listing"}
+             "publish": "Publishing a listing", "end_listing": "Ending a listing", "check_listing": "Checking a listing", "accept_order": "Accepting an order"}
     notify(account.workspace, "sync_failed", f"{names.get(job.type, 'A sync')} to {account.name or account.channel} failed: {message}",
            dedupe_key=f"sync-failed:{account.pk}:{job.type}")
 

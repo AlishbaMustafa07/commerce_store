@@ -106,3 +106,18 @@ test('connecting Amazon sends the chosen site and remembers it for the login ste
   expect(post).toHaveBeenCalledWith('/channels/amazon/connect/', { marketplace: 'UK' })
   expect(localStorage.getItem('amazon_marketplace')).toBe('UK')
 })
+
+test('connecting Best Buy sends the address and key, then shows it as connected without leaving the page', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { results: [] } })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { account: 5, connected: true } })
+  const go = vi.spyOn(nav, 'redirect').mockImplementation(() => {})
+  renderWithApp(<ChannelsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Best Buy' }))
+  fireEvent.change(screen.getByLabelText('Marketplace address'), { target: { value: 'marketplace.example.com' } })
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'secret-key' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Connect Best Buy' }))
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/channels/bestbuy/connect/', { base_url: 'marketplace.example.com', api_key: 'secret-key' }))
+  expect((await screen.findByRole('status')).textContent).toContain('Best Buy is connected')
+  expect(go).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('API key').value).toBe('') // the key does not linger in the form
+})

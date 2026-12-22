@@ -20,6 +20,7 @@ from connectors import IMPLEMENTED, get_connector
 from connectors.amazon.connector import MARKETPLACES as AMAZON_SITES
 from connectors.amazon.connector import consent_url as amazon_consent_url
 from connectors.amazon.connector import valid_callback_uri
+from connectors.bestbuy.connector import normalize_base_url
 from connectors.ebay.connector import MARKETPLACES
 from connectors.http import ChannelError, ChannelRequestError, assert_public_https_url
 from connectors.shopify.connector import valid_shop
@@ -233,11 +234,36 @@ class ConnectView(APIView):
                 raise ValidationError(str(exc))
         elif channel == "amazon":
             return self._amazon_connect(request)
+        elif channel == "bestbuy":
+            return self._bestbuy_connect(request)
         else:
             raise ValidationError("This channel is not available yet.")
         audit.log(request.user, ws, "channel.connect_started", account)
         return Response({"account": account.pk, "authorize_url": auth_url})
 
+
+    def _bestbuy_connect(self, request):
+        """Best Buy has no approval page: the seller pastes the marketplace address and an API key from their portal."""
+        ws = request.workspace
+        try:
+            base = normalize_base_url(request.data.get("base_url"))
+            assert_public_https_url(base)
+        except ChannelRequestError as exc:
+            raise ValidationError({"base_url": str(exc)})
+        key = base.split("://", 1)[1]
+        account, created = ChannelAccount.objects.get_or_create(workspace=ws, channel="bestbuy", external_key=key, defaults={"name": f"Best Buy ({key})"})
+        try:
+            info = get_connector("bestbuy")(account).connect(base, str(request.data.get("api_key") or ""))
+        except ChannelError as exc:
+            if created:
+                account.delete()
+            raise ValidationError({"api_key": str(exc)})
+        account.status, account.last_error = ConnectionStatus.CONNECTED, ""
+        if info.get("shop_name") and created:
+            account.name = f"Best Buy · {info['shop_name']}"[:200]
+        account.save(update_fields=["credentials_encrypted", "status", "last_error", "name"])
+        audit.log(request.user, ws, "channel.connected", account)
+        return Response({"account": account.pk, "connected": True})
 
     def _amazon_connect(self, request):
         """Two steps share this address. Without amazon_callback_uri: send the seller to Seller Central to approve.

@@ -28,6 +28,7 @@ def _test_settings(settings, monkeypatch):
     # No real DNS lookups in tests (the check itself is tested directly in connectors/tests.py).
     monkeypatch.setattr("connectors.woocommerce.connector.assert_public_https_url", lambda url: None)
     monkeypatch.setattr("apps.channels.views.assert_public_https_url", lambda url: None)
+    monkeypatch.setattr("connectors.bestbuy.connector.assert_public_https_url", lambda url: None)
 
 
 @pytest.fixture
@@ -76,6 +77,7 @@ def make_account(db):
         creds = {
             "woocommerce": {"store_url": "https://shop.example.com", "consumer_key": "ck", "consumer_secret": "cs", "webhook_secret": "whsec"},
             "shopify": {"shop": "demo.myshopify.com", "access_token": "tok", "scope": ""},
+            "bestbuy": {"base_url": "https://marketplace.example.com", "api_key": "bb-key", "shop_id": 2001},
             "amazon": {"refresh_token": "Atzr|rt", "access_token": "amz-at", "expires_at": 4102444800, "selling_partner_id": "A1SELLER"},
             "ebay": {"access_token": "at", "refresh_token": "rt", "expires_at": 4102444800, "refresh_expires_at": 4102444800},
         }[channel]

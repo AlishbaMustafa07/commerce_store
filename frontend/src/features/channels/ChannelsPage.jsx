@@ -11,6 +11,7 @@ const KINDS = {
   woocommerce: { label: 'WooCommerce', field: 'store_url', placeholder: 'my-store.com', hint: 'Your store must use https. You will approve access on your store.' },
   shopify: { label: 'Shopify', field: 'shop', placeholder: 'my-shop.myshopify.com', hint: 'You will install the app on your shop.' },
   amazon: { label: 'Amazon', field: 'marketplace', hint: 'You will approve access in Seller Central. Items fulfilled by Amazon (FBA) are never changed by this app.' },
+  bestbuy: { label: 'Best Buy', field: 'base_url', placeholder: 'marketplace.example.com', hint: 'Paste the marketplace address and an API key from your Best Buy seller portal. The key is stored encrypted and never shown again.' },
   ebay: { label: 'eBay', field: 'marketplace', hint: 'You will sign in to eBay and approve access. Listings made here cannot be edited in eBay Seller Hub, only in this app.' },
 }
 const AMAZON_SITES = { US: 'United States', CA: 'Canada', MX: 'Mexico', UK: 'United Kingdom', DE: 'Germany', FR: 'France', IT: 'Italy', ES: 'Spain' }
@@ -22,6 +23,7 @@ export default function ChannelsPage() {
   const [sp, setSp] = useSearchParams()
   const [kind, setKind] = useState('woocommerce')
   const [address, setAddress] = useState('')
+  const [apiKey, setApiKey] = useState('')
   const [site, setSite] = useState('EBAY_US')
   const [error, setError] = useState('')
 
@@ -32,11 +34,15 @@ export default function ChannelsPage() {
   })
 
   const connect = useMutation({
-    mutationFn: ({ channel, value }) => {
+    mutationFn: ({ channel, value, key }) => {
       if (channel === 'amazon') localStorage.setItem('amazon_marketplace', value)
-      return api.post(`/channels/${channel}/connect/`, { [KINDS[channel].field]: value }).then((r) => r.data)
+      const body = { [KINDS[channel].field]: value, ...(channel === 'bestbuy' ? { api_key: key } : {}) }
+      return api.post(`/channels/${channel}/connect/`, body).then((r) => r.data)
     },
-    onSuccess: (d) => redirect(d.authorize_url), // the channel asks the seller to approve access
+    onSuccess: (d) => {
+      if (d.authorize_url) return redirect(d.authorize_url) // the channel asks the seller to approve access
+      setApiKey(''); setAddress(''); setSp({ connected: 'bestbuy' }); refresh() // Best Buy needs no approval page
+    },
     onError: (e) => setError(errorMessage(e)),
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['channels'] })
@@ -60,12 +66,12 @@ export default function ChannelsPage() {
       {canManage && (
         <form
           className="max-w-xl space-y-3 rounded border border-slate-200 bg-white p-4"
-          onSubmit={(e) => { e.preventDefault(); setError(''); connect.mutate({ channel: kind, value: usesSite ? site : address }) }}
+          onSubmit={(e) => { e.preventDefault(); setError(''); connect.mutate({ channel: kind, value: usesSite ? site : address, key: apiKey }) }}
         >
           <h2 className="font-semibold">Connect a channel</h2>
           <div className="flex gap-2">
             {Object.entries(KINDS).map(([id, v]) => (
-              <button key={id} type="button" onClick={() => { setKind(id); setAddress(''); setSite(id === 'amazon' ? 'US' : 'EBAY_US') }}
+              <button key={id} type="button" onClick={() => { setKind(id); setAddress(''); setApiKey(''); setSite(id === 'amazon' ? 'US' : 'EBAY_US') }}
                 className={`rounded border px-3 py-1 text-sm ${kind === id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300'}`}>
                 {v.label}
               </button>
@@ -78,8 +84,13 @@ export default function ChannelsPage() {
               </select>
             </Field>
           ) : (
-            <Field label={k.field === 'shop' ? 'Shop address' : 'Store address'}>
+            <Field label={k.field === 'shop' ? 'Shop address' : kind === 'bestbuy' ? 'Marketplace address' : 'Store address'}>
               <input className={input} required placeholder={k.placeholder} value={address} onChange={(e) => setAddress(e.target.value)} />
+            </Field>
+          )}
+          {kind === 'bestbuy' && (
+            <Field label="API key">
+              <input className={input} type="password" required autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
             </Field>
           )}
           <p className="text-xs text-slate-500">{k.hint}</p>
@@ -92,7 +103,9 @@ export default function ChannelsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         {(accounts.data ?? []).map((a) => (
           <ChannelCard key={a.id} account={a} canManage={canManage} onChange={refresh}
-            reconnect={() => connect.mutate({ channel: a.channel, value: ['ebay', 'amazon'].includes(a.channel) ? a.settings.marketplace : a.external_key })} />
+            reconnect={() => a.channel === 'bestbuy'
+              ? (setKind('bestbuy'), setAddress(a.external_key), setError('Enter the API key again to reconnect.'))
+              : connect.mutate({ channel: a.channel, value: ['ebay', 'amazon'].includes(a.channel) ? a.settings.marketplace : a.external_key })} />
         ))}
       </div>
     </section>

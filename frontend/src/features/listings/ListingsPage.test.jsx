@@ -108,3 +108,25 @@ test('an Amazon listing asks for the product type and the details Amazon require
     variants: [{ variant: 9, price: '9.50' }],
   })
 })
+
+test('a Best Buy listing needs only prices; the product ID is optional', async () => {
+  const product = { id: 5, title: 'Blue mug', description: 'Nice', variants: [{ id: 9, sku: 'A1', options: {} }] }
+  vi.spyOn(api, 'get').mockImplementation((url) => {
+    if (url === '/listings/') return Promise.resolve({ data: { results: [] } })
+    if (url === '/channels/') return Promise.resolve({ data: { results: [{ id: 6, channel: 'bestbuy', status: 'connected', name: 'Best Buy · Shop', external_key: 'm.example.com' }] } })
+    if (url === '/products/') return Promise.resolve({ data: { results: [product] } })
+    return Promise.reject(new Error(url))
+  })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+  renderWithApp(<ListingsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New listing' }))
+  await screen.findByRole('option', { name: 'Best Buy · Best Buy · Shop' })
+  fireEvent.change(screen.getByLabelText('Channel account'), { target: { value: '6' } })
+  await screen.findByRole('option', { name: 'Blue mug' })
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '5' } })
+  expect(screen.queryByLabelText('Description')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Price A1'), { target: { value: '19.99' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(post).toHaveBeenCalled())
+  expect(post).toHaveBeenCalledWith('/listings/', { product: 5, channel_account: 6, content: { title: 'Blue mug' }, variants: [{ variant: 9, price: '19.99' }] })
+})

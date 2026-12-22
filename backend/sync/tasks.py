@@ -120,9 +120,36 @@ def check_amazon_listings():
     from .engine import enqueue
 
     bucket = int(time.time() // 300)
-    for listing in Listing.objects.filter(status=ListingStatus.IN_REVIEW, channel_account__channel="amazon",
+    for listing in Listing.objects.filter(status=ListingStatus.IN_REVIEW, channel_account__channel__in=["amazon", "bestbuy"],
                                           channel_account__status=ConnectionStatus.CONNECTED).select_related("channel_account"):
         enqueue(listing.channel_account, "check_listing", f"check:{listing.pk}:{bucket}", {"listing_id": listing.pk})
+
+
+@shared_task
+def check_bestbuy_imports():
+    """Best Buy checks price and stock changes after accepting them. Tell the seller if it refused any."""
+    from datetime import timedelta
+    from django.utils.dateparse import parse_datetime
+    from apps.channels.models import ChannelAccount, ConnectionStatus
+    from apps.notifications.services import notify
+
+    for a in ChannelAccount.objects.filter(channel="bestbuy", status=ConnectionStatus.CONNECTED).select_related("workspace"):
+        keep = []
+        for item in a.settings.get("pending_imports") or []:
+            try:
+                result = get_connector("bestbuy")(a).import_result(item["id"])
+            except ChannelError:
+                result = {"state": "pending"}
+            old = (parse_datetime(item["at"]) or timezone.now()) < timezone.now() - timedelta(days=2)
+            if result["state"] == "pending" and not old:
+                keep.append(item)
+            elif result["state"] == "error":
+                notify(a.workspace, "sync_failed", f"Best Buy refused an update to {a.name or 'your offers'}: {'; '.join(result['errors'])[:300]}",
+                       dedupe_key=f"bestbuy-import:{a.pk}:{item['id']}")
+        if keep != (a.settings.get("pending_imports") or []):
+            fresh = ChannelAccount.objects.get(pk=a.pk)
+            fresh.settings["pending_imports"] = [i for i in keep] + [i for i in fresh.settings.get("pending_imports", []) if i not in (a.settings.get("pending_imports") or [])]
+            fresh.save(update_fields=["settings"])
 
 
 @shared_task

@@ -167,4 +167,5 @@ AMAZON_CLIENT_ID = os.environ.get("AMAZON_CLIENT_ID", "")
 AMAZON_CLIENT_SECRET = os.environ.get("AMAZON_CLIENT_SECRET", "")
 AMAZON_ENV = os.environ.get("AMAZON_ENV", "production")  # or "sandbox"
 AMAZON_APP_BETA = os.environ.get("AMAZON_APP_BETA", "0") == "1"  # 1 while the app is still in Draft
+CELERY_BEAT_SCHEDULE["check-bestbuy-imports"] = {"task": "sync.tasks.check_bestbuy_imports", "schedule": 300.0}
 CELERY_BEAT_SCHEDULE["check-amazon-listings"] = {"task": "sync.tasks.check_amazon_listings", "schedule": 300.0}

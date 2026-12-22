@@ -3,7 +3,7 @@ from rest_framework import serializers
 from .models import ChannelAccount
 
 SETTING_KEYS = ("buffer", "max_shown", "locations", "write_location", "marketplace", "fulfillment_policy_id",
-                "payment_policy_id", "return_policy_id", "merchant_location_key")
+                "payment_policy_id", "return_policy_id", "merchant_location_key", "leadtime_to_ship")
 
 
 class ChannelAccountSerializer(serializers.ModelSerializer):
@@ -28,3 +28,4 @@ class ConfigureSerializer(serializers.Serializer):
     payment_policy_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
     return_policy_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
     merchant_location_key = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    leadtime_to_ship = serializers.IntegerField(min_value=0, max_value=365, required=False, allow_null=True)

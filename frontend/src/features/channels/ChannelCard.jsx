@@ -78,6 +78,7 @@ function StockSettings({ account: a, onSaved }) {
   const [maxShown, setMaxShown] = useState(s.max_shown ?? '')
   const [counted, setCounted] = useState(s.locations ?? [])
   const [writeLoc, setWriteLoc] = useState(s.write_location ?? '')
+  const [lead, setLead] = useState(s.leadtime_to_ship ?? '')
   const [error, setError] = useState('')
   const shopify = a.channel === 'shopify'
 
@@ -91,6 +92,7 @@ function StockSettings({ account: a, onSaved }) {
       buffer: Number(buffer || 0),
       max_shown: maxShown === '' ? null : Number(maxShown),
       ...(shopify ? { locations: counted, write_location: writeLoc } : {}),
+      ...(a.channel === 'bestbuy' ? { leadtime_to_ship: lead === '' ? null : Number(lead) } : {}),
     }),
     onSuccess: onSaved,
     onError: (e) => setError(errorMessage(e)),
@@ -110,6 +112,13 @@ function StockSettings({ account: a, onSaved }) {
           <input aria-label="Maximum shown" className={input} type="number" min="1" placeholder="No limit" value={maxShown} onChange={(e) => setMaxShown(e.target.value)} />
         </label>
       </div>
+      {a.channel === 'bestbuy' && (
+        <label className="block">
+          <span className="mb-1 block font-medium">Days to ship</span>
+          <input aria-label="Days to ship" className={input} type="number" min="0" max="365" value={lead} onChange={(e) => setLead(e.target.value)} />
+          <span className="text-xs text-slate-500">Sent with every offer. Price and stock updates replace the whole offer, so details set only in the Best Buy portal (for example discounts) are cleared.</span>
+        </label>
+      )}
       {shopify && (
         <div>
           <p className="mb-1 font-medium">Locations that count towards stock</p>

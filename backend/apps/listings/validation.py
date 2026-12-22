@@ -71,5 +71,28 @@ def amazon_problems(listing) -> list:
     return out
 
 
+def bestbuy_problems(listing) -> list:
+    from connectors.bestbuy.connector import product_reference
+    c = listing.content or {}
+    out = []
+    lvs = list(listing.variants.select_related("variant"))
+    if not lvs:
+        out.append("Choose which variants to sell on Best Buy.")
+    for lv in lvs:
+        sku = lv.channel_sku or lv.variant.sku
+        price = lv.price or listing.price
+        if not price or price <= 0:
+            out.append(f"{sku}: set a price above zero.")
+        if not product_reference(lv.variant, c)[0]:
+            out.append(f"{sku}: add a UPC/EAN barcode, or enter the Best Buy product ID.")
+    if c.get("product_id") and len(lvs) > 1:
+        out.append("One Best Buy product ID fits one variant. Use barcodes when selling several variants.")
+    if lvs:
+        ext = f"sku:{lvs[0].channel_sku or lvs[0].variant.sku}" if len(lvs) == 1 else f"bby{listing.pk}a{listing.channel_account_id}"
+        if Listing.objects.filter(channel_account=listing.channel_account, external_id=ext).exclude(pk=listing.pk).exists():
+            out.append("This item is already linked to another listing on this Best Buy account.")
+    return out
+
+
 def local_problems(listing) -> list:
-    return (amazon_problems if listing.channel_account.channel == "amazon" else ebay_problems)(listing)
+    return {"amazon": amazon_problems, "bestbuy": bestbuy_problems}.get(listing.channel_account.channel, ebay_problems)(listing)

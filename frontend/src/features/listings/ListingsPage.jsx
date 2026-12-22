@@ -4,6 +4,7 @@ import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
 import { Badge, ErrorText, Field, btn, btnDanger, btnGhost, input } from '../../shared/components/ui'
 
+const NAME = { ebay: 'eBay', amazon: 'Amazon', bestbuy: 'Best Buy' }
 const TONE = { draft: 'grey', awaiting_approval: 'blue', publishing: 'blue', in_review: 'blue', live: 'green', error: 'red', ended: 'grey' }
 const LABEL = { draft: 'Draft', awaiting_approval: 'Awaiting approval', publishing: 'Publishing…', in_review: 'In review', live: 'Live', error: 'Error', ended: 'Ended' }
 
@@ -54,7 +55,7 @@ function ListingRow({ listing: l, canEdit, onEdit }) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold">{l.content?.title || `Listing ${l.id}`}</h3>
-          <p className="text-sm text-slate-500">{l.channel === 'amazon' ? 'Amazon' : 'eBay'} · {l.variants.length} variant{l.variants.length === 1 ? '' : 's'}{l.content?.ebay_listing_id ? ` · eBay item ${l.content.ebay_listing_id}` : ''}{l.status === 'in_review' ? ' · Amazon is checking this item; it can take a few minutes' : ''}</p>
+          <p className="text-sm text-slate-500">{NAME[l.channel]} · {l.variants.length} variant{l.variants.length === 1 ? '' : 's'}{l.content?.ebay_listing_id ? ` · eBay item ${l.content.ebay_listing_id}` : ''}{l.status === 'in_review' ? ' · The channel is checking this item; it can take a few minutes' : ''}</p>
         </div>
         <Badge tone={TONE[l.status]}>{LABEL[l.status]}</Badge>
       </div>
@@ -87,17 +88,19 @@ function ListingForm({ listing, onDone }) {
   const [brand, setBrand] = useState(c.brand ?? '')
   const [bullets, setBullets] = useState((c.bullets ?? []).join('\n'))
   const [attributes, setAttributes] = useState(c.attributes ?? {})
+  const [bbProductId, setBbProductId] = useState(c.product_id ?? '')
   const [prices, setPrices] = useState(Object.fromEntries((listing?.variants ?? []).map((v) => [v.variant, v.price ?? ''])))
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
 
   const accounts = useQuery({
     queryKey: ['channels-sell'],
-    queryFn: () => api.get('/channels/').then((r) => r.data.results.filter((x) => ['ebay', 'amazon'].includes(x.channel) && x.status === 'connected')),
+    queryFn: () => api.get('/channels/').then((r) => r.data.results.filter((x) => ['ebay', 'amazon', 'bestbuy'].includes(x.channel) && x.status === 'connected')),
   })
   const channel = (accounts.data ?? []).find((a) => a.id === Number(account))?.channel ?? listing?.channel
   const ebay = channel === 'ebay'
   const amazon = channel === 'amazon'
+  const bestbuy = channel === 'bestbuy'
   const products = useQuery({ queryKey: ['products-pick'], queryFn: () => api.get('/products/', { params: { page_size: 100 } }).then((r) => r.data.results) })
   const product = (products.data ?? []).find((p) => p.id === Number(productId))
   const suggestions = useQuery({
@@ -119,7 +122,9 @@ function ListingForm({ listing, onDone }) {
   }
   const save = useMutation({
     mutationFn: () => {
-      const content = ebay
+      const content = bestbuy
+        ? { title, ...(bbProductId ? { product_id: bbProductId, product_id_type: 'SKU' } : {}) }
+        : ebay
         ? { title, description, category_id: categoryId, condition: 'NEW', aspects }
         : { title, description, product_type: productType, brand, bullets: bullets.split('\n').map((b) => b.trim()).filter(Boolean), attributes }
       const body = {
@@ -140,7 +145,7 @@ function ListingForm({ listing, onDone }) {
         <Field label="Channel account">
           <select className={input} required disabled={Boolean(listing)} value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="">Choose…</option>
-            {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.channel === 'ebay' ? 'eBay' : 'Amazon'} · {a.name || a.external_key}</option>)}
+            {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{NAME[a.channel]} · {a.name || a.external_key}</option>)}
           </select>
         </Field>
         <Field label="Product">
@@ -153,11 +158,20 @@ function ListingForm({ listing, onDone }) {
       <Field label={`Title (${title.length}/${ebay ? 80 : 200})`}>
         <input className={input} required maxLength={ebay ? 80 : 200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </Field>
-      <Field label="Description">
+      {!bestbuy && <Field label="Description">
         <textarea className={input} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </Field>
+      </Field>}
 
-      {channel && (
+      {bestbuy && (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-600">Best Buy sells products from its own catalog. Your offer is matched to the product by the barcode (UPC or EAN) on each variant. Only fill the field below when you have no barcode.</p>
+          <Field label="Best Buy product ID (optional)">
+            <input className={input} value={bbProductId} onChange={(e) => setBbProductId(e.target.value)} />
+          </Field>
+        </div>
+      )}
+
+      {(ebay || amazon) && (
         <div className="space-y-1">
           <Field label={ebay ? 'eBay category' : 'Amazon product type'}>
             <input className={input} placeholder={ebay ? 'Search, for example “coffee mug”' : 'Search, for example “mug”'} value={q} onChange={(e) => setQ(e.target.value)} />

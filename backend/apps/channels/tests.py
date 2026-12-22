@@ -195,7 +195,7 @@ def test_manual_order_sync_and_scheduled_check(auth_client, make_account, fake):
     other.status = ConnectionStatus.DISCONNECTED
     other.save()
     ebay = make_account(ws, "woocommerce")  # stands in for a channel without a connector
-    ebay.channel = "bestbuy"  # a channel with no connector yet must be left out
+    ebay.channel = "unknown"  # a channel with no connector yet must be left out
     ebay.save()
     assert c.post(f"/api/v1/channels/{a.pk}/sync-orders/").status_code == 202
     check_orders()

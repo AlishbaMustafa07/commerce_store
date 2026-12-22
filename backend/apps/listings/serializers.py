@@ -7,7 +7,8 @@ from apps.channels.models import ChannelAccount
 from .models import Listing, ListingVariant
 
 CONTENT_KEYS = {"title", "description", "category_id", "condition", "aspects", "images", "option_aspects",
-                "product_type", "brand", "bullets", "attributes", "option_attributes"}
+                "product_type", "brand", "bullets", "attributes", "option_attributes",
+                "product_id", "product_id_type", "state_code", "leadtime_to_ship"}
 
 
 class ListingVariantSerializer(serializers.ModelSerializer):
@@ -53,8 +54,8 @@ class ListingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"channel_account": "Channel not in this workspace."})
         if self.instance and (product != self.instance.product or account != self.instance.channel_account):
             raise serializers.ValidationError("A listing cannot move to another product or channel.")
-        if account.channel not in ("ebay", "amazon"):
-            raise serializers.ValidationError({"channel_account": "Creating listings is available for eBay and Amazon so far."})
+        if account.channel not in ("ebay", "amazon", "bestbuy"):
+            raise serializers.ValidationError({"channel_account": "Creating listings is available for eBay, Amazon and Best Buy so far."})
         for item in attrs.get("variants", []):
             if item["variant"].product_id != product.id or item["variant"].workspace_id != ws.id:
                 raise serializers.ValidationError({"variants": "A variant does not belong to this product."})
