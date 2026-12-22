@@ -1,5 +1,4 @@
-// Screen registry: sidebar and routes are generated from this list.
-import LoginPage from './features/login/LoginPage'
+// Screen registry: the sidebar and the routes inside the app are generated from this list.
 import DashboardPage from './features/dashboard/DashboardPage'
 import ChannelsPage from './features/channels/ChannelsPage'
 import ProductsPage from './features/products/ProductsPage'
@@ -15,7 +14,6 @@ import SettingsPage from './features/settings/SettingsPage'
 import AdminPage from './features/admin/AdminPage'
 
 export const SCREENS = [
-  { path: '/login', title: 'Login', Component: LoginPage },
   { path: '/', title: 'Dashboard', Component: DashboardPage },
   { path: '/channels', title: 'Channels', Component: ChannelsPage },
   { path: '/products', title: 'Products', Component: ProductsPage },
