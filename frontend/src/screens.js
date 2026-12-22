@@ -26,5 +26,5 @@ export const SCREENS = [
   { path: '/approvals', title: 'Approvals', Component: ApprovalsPage },
   { path: '/agency', title: 'Agency board', Component: AgencyPage },
   { path: '/settings', title: 'Settings', Component: SettingsPage },
-  { path: '/admin', title: 'Super admin', Component: AdminPage },
+  { path: '/admin', title: 'Super admin', Component: AdminPage, staff: true },
 ]

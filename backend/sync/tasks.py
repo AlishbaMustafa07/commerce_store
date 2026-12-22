@@ -156,3 +156,18 @@ def check_bestbuy_imports():
 def compare_stock(): ...
 @shared_task
 def publish_scheduled(): ...
+
+
+@shared_task
+def check_stale_approvals():
+    """AG-5: tell the workspace when a change has waited for approval longer than 48 hours."""
+    from datetime import timedelta
+    from django.conf import settings
+    from apps.listings.models import Approval
+    from apps.notifications.services import notify
+
+    cutoff = timezone.now() - timedelta(hours=settings.APPROVAL_ALERT_HOURS)
+    for a in Approval.objects.filter(status=Approval.Status.PENDING, requested_at__lte=cutoff).select_related("workspace", "listing__product"):
+        title = (a.listing.content or {}).get("title") or a.listing.product.title
+        notify(a.workspace, "approval_waiting", f"A change to '{title}' has been waiting for approval for more than {settings.APPROVAL_ALERT_HOURS} hours.",
+               dedupe_key=f"approval-stale:{a.pk}")

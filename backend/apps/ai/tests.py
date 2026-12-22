@@ -131,9 +131,10 @@ def test_translate_keeps_within_limits_and_flags_new_numbers(setup, claude):
 
 
 @pytest.mark.django_db
-def test_usage_is_counted_and_limited_by_plan(setup, claude, settings):
+def test_usage_is_counted_and_limited_by_plan(setup, claude):
     c, ws, a, product, listing = setup
-    settings.AI_PLAN_LIMITS = {"trial": 2, "default": 2}
+    from apps.billing.models import Plan
+    Plan.objects.filter(code="trial").update(ai_requests=2)
     for _ in range(2):
         claude.answers.append(dict(GOOD))
         assert c.post("/api/v1/ai/generate/", {"listing": listing.pk}, format="json").status_code == 200

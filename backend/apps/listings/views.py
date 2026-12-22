@@ -43,7 +43,19 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
     def perform_update(self, serializer):
         if serializer.instance.status == ListingStatus.PUBLISHING:
             raise ValidationError("This listing is being published. Try again in a moment.")
-        serializer.save()
+        before = dict(serializer.instance.content or {})
+        listing = serializer.save()
+        audit.log(self.request.user, self.request.workspace, "listing.update", listing, before=before, after=listing.content)
+
+    def perform_create(self, serializer):
+        listing = serializer.save(workspace=self.request.workspace)
+        audit.log(self.request.user, self.request.workspace, "listing.create", listing, after=listing.content)
+
+    @action(detail=True, methods=["get"])
+    def history(self, request, pk=None):
+        """AG-4: every change, approval and publish of this listing, with who did it."""
+        from .approvals import listing_history
+        return Response(listing_history(request, self.get_object()))
 
     @action(detail=True, methods=["post"])
     def validate(self, request, pk=None):

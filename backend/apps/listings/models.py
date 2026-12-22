@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from apps.catalog.models import Product, Variant
@@ -48,3 +49,27 @@ class ListingVariant(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["listing", "variant"], name="uniq_variant_per_listing")]
+
+
+class Approval(models.Model):
+    """AG-3: someone proposes new content; an approver sees it beside the live version and decides."""
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="approvals")
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="approvals")
+    proposed = models.JSONField(default=dict)  # the content keys being changed
+    live = models.JSONField(default=dict)  # what the listing said when this was proposed
+    note = models.CharField(max_length=500, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    comment = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [models.UniqueConstraint(fields=["listing"], condition=models.Q(status="pending"), name="one_pending_approval_per_listing")]

@@ -1,14 +1,17 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
 import { SCREENS } from '../../screens'
 import { useAuth } from '../auth/AuthContext'
 import { btnGhost } from './ui'
 
 export default function Layout() {
   const { workspaces, workspace, selectWorkspace, logout, role } = useAuth()
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api.get('/auth/me/').then((r) => r.data), retry: false })
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <nav className="flex gap-1 overflow-x-auto bg-slate-900 p-2 text-sm text-slate-200 md:w-56 md:flex-col md:overflow-visible">
-        {SCREENS.map((s) => (
+        {SCREENS.filter((s) => !s.staff || me.data?.is_staff).map((s) => (
           <NavLink
             key={s.path}
             to={s.path}

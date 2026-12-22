@@ -171,9 +171,19 @@ CELERY_BEAT_SCHEDULE["check-bestbuy-imports"] = {"task": "sync.tasks.check_bestb
 CELERY_BEAT_SCHEDULE["check-amazon-listings"] = {"task": "sync.tasks.check_amazon_listings", "schedule": 300.0}
 CELERY_BEAT_SCHEDULE["reprice-amazon"] = {"task": "apps.pricing.tasks.reprice_amazon", "schedule": 600.0}
 
-# AI writing tools. The key comes from the environment only. Requests allowed per month, by workspace plan (AI-7).
+# AI writing tools. The key comes from the environment only. Monthly request limits come from the plan (billing app).
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 AI_EFFORT = os.environ.get("AI_EFFORT", "medium")
 AI_REFUSAL_FALLBACK = os.environ.get("AI_REFUSAL_FALLBACK", "1") == "1"
-AI_PLAN_LIMITS = {"trial": 30, "starter": 300, "growth": 1500, "pro": 5000, "agency": 20000, "default": 30}
+AI_FALLBACK_LIMIT = 30  # used only when no plan is set up
+
+# Billing (AD-1 to AD-3)
+TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "14"))
+DATA_RETENTION_DAYS = int(os.environ.get("DATA_RETENTION_DAYS", "30"))  # after a plan ends
+INVOICE_GRACE_DAYS = int(os.environ.get("INVOICE_GRACE_DAYS", "7"))  # unpaid invoice -> past due; twice this -> plan ends
+CELERY_BEAT_SCHEDULE["run-billing"] = {"task": "apps.billing.tasks.run_billing", "schedule": 3600.0}
+CELERY_BEAT_SCHEDULE["purge-expired-workspaces"] = {"task": "apps.billing.tasks.purge_expired", "schedule": 86400.0}
+
+APPROVAL_ALERT_HOURS = 48  # AG-5
+CELERY_BEAT_SCHEDULE["stale-approvals"] = {"task": "sync.tasks.check_stale_approvals", "schedule": 3600.0}

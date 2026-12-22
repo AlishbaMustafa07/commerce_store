@@ -53,8 +53,8 @@ def month_key(today=None):
 
 
 def limit_for(workspace):
-    limits = settings.AI_PLAN_LIMITS
-    return limits.get(workspace.plan, limits["default"])
+    from apps.billing.services import limits
+    return limits(workspace)["ai_requests"]
 
 
 def usage_for(workspace):

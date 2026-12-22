@@ -28,6 +28,29 @@ class OrderViewSet(WorkspaceScopedMixin, mixins.ListModelMixin, mixins.RetrieveM
         return qs
 
     @action(detail=True, methods=["post"])
+    def costs(self, request, pk=None):
+        """RP-2/RP-3: enter the real channel fees, shipping cost and refund once they are known."""
+        from decimal import Decimal, InvalidOperation
+        order = self.get_object()
+        changed = []
+        for field in ("fees_total", "shipping_cost", "refund_amount"):
+            if field not in request.data:
+                continue
+            raw = request.data[field]
+            try:
+                value = None if raw in (None, "") and field == "fees_total" else Decimal(str(raw))
+            except InvalidOperation:
+                raise ValidationError({field: "Enter a number."})
+            if value is not None and (not value.is_finite() or value < 0 or value >= Decimal(10) ** 10):
+                raise ValidationError({field: "Enter an amount of zero or more."})
+            setattr(order, field, value)
+            changed.append(field)
+        if not changed:
+            raise ValidationError("Send fees_total, shipping_cost or refund_amount.")
+        order.save(update_fields=changed)
+        return Response({k: str(getattr(order, k)) if getattr(order, k) is not None else None for k in ("fees_total", "shipping_cost", "refund_amount")})
+
+    @action(detail=True, methods=["post"])
     def tracking(self, request, pk=None):
         """OR-4: add carrier and tracking, and send it to the channel."""
         from sync.engine import enqueue

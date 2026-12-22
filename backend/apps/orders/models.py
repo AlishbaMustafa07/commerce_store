@@ -26,6 +26,10 @@ class Order(models.Model):
     ship_by = models.DateTimeField(null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, default="USD")
+    # Actual costs for profit reports (RP-2). Empty fees means the channel has not given the final figure yet (RP-3).
+    fees_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    shipping_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

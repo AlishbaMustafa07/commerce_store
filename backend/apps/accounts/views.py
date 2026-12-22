@@ -154,7 +154,7 @@ class ResetConfirmView(PublicAuthView):
 class MeView(APIView):
     def get(self, request):
         p = get_profile(request.user)
-        return Response({"id": request.user.pk, "email": request.user.email, "email_verified": p.email_verified, "two_factor": p.totp_enabled})
+        return Response({"id": request.user.pk, "email": request.user.email, "email_verified": p.email_verified, "two_factor": p.totp_enabled, "is_staff": request.user.is_staff})
 
 
 class TwoFactorSetupView(APIView):

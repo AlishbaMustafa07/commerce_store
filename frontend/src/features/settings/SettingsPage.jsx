@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import MembersTab from './MembersTab'
 import SecurityTab from './SecurityTab'
+import BillingTab from './BillingTab'
 
 export default function SettingsPage() {
   const [tab, setTab] = useState('members')
-  const tabs = [['members', 'Members'], ['security', 'Security']]
+  const tabs = [['members', 'Members'], ['billing', 'Billing'], ['security', 'Security']]
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Settings</h1>
@@ -16,7 +17,7 @@ export default function SettingsPage() {
           </button>
         ))}
       </div>
-      {tab === 'members' ? <MembersTab /> : <SecurityTab />}
+      {tab === 'members' ? <MembersTab /> : tab === 'billing' ? <BillingTab /> : <SecurityTab />}
     </section>
   )
 }
