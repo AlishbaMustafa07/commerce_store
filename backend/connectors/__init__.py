@@ -1,7 +1,7 @@
 from importlib import import_module
 
 # Connectors that are built. The others fail clearly instead of half-working.
-IMPLEMENTED = ("woocommerce", "shopify")
+IMPLEMENTED = ("woocommerce", "shopify", "ebay")
 
 
 def get_connector(channel: str):

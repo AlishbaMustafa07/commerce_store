@@ -15,6 +15,7 @@ const NAMES = { woocommerce: 'WooCommerce', shopify: 'Shopify', ebay: 'eBay', am
 export default function ChannelCard({ account: a, canManage, onChange, reconnect }) {
   const [jobId, setJobId] = useState(null)
   const [open, setOpen] = useState(false)
+  const [ebayOpen, setEbayOpen] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [tone, label] = STATUS[a.status]
@@ -55,6 +56,7 @@ export default function ChannelCard({ account: a, canManage, onChange, reconnect
           {live && <button className={btn} disabled={importProducts.isPending} onClick={() => importProducts.mutate()}>Import products</button>}
           {live && <button className={btnGhost} disabled={syncOrders.isPending} onClick={() => syncOrders.mutate()}>Check orders now</button>}
           {live && <button className={btnGhost} onClick={() => setOpen((o) => !o)}>Stock settings</button>}
+          {live && a.channel === 'ebay' && <button className={btnGhost} onClick={() => setEbayOpen((o) => !o)}>eBay settings</button>}
           {a.status !== 'connected' && <button className={btn} onClick={reconnect}>Reconnect</button>}
           {a.status !== 'disconnected' && (
             <button className={btnDanger} onClick={() => window.confirm('Disconnect? Syncing stops. Your live listings stay as they are.') && disconnect.mutate()}>
@@ -64,6 +66,7 @@ export default function ChannelCard({ account: a, canManage, onChange, reconnect
         </div>
       )}
       {jobId && <ImportPanel jobId={jobId} onClose={() => setJobId(null)} />}
+      {ebayOpen && live && canManage && <EbaySettings account={a} onSaved={() => { setEbayOpen(false); onChange() }} />}
       {open && live && canManage && <StockSettings account={a} onSaved={() => { setOpen(false); onChange() }} />}
     </div>
   )
@@ -126,6 +129,81 @@ function StockSettings({ account: a, onSaved }) {
       )}
       <ErrorText>{error}</ErrorText>
       <button className={btn} disabled={save.isPending} onClick={() => save.mutate()}>Save settings</button>
+    </div>
+  )
+}
+
+const POLICY_FIELDS = [
+  ['fulfillment_policy_id', 'fulfillment_policies', 'Shipping policy'],
+  ['payment_policy_id', 'payment_policies', 'Payment policy'],
+  ['return_policy_id', 'return_policies', 'Return policy'],
+]
+
+function EbaySettings({ account: a, onSaved }) {
+  const [choice, setChoice] = useState({
+    fulfillment_policy_id: a.settings.fulfillment_policy_id ?? '', payment_policy_id: a.settings.payment_policy_id ?? '',
+    return_policy_id: a.settings.return_policy_id ?? '', merchant_location_key: a.settings.merchant_location_key ?? '',
+  })
+  const [place, setPlace] = useState({ country: '', postal_code: '' })
+  const [error, setError] = useState('')
+  const setup = useQuery({ queryKey: ['ebay-setup', a.id], queryFn: () => api.get(`/channels/${a.id}/ebay-setup/`).then((r) => r.data) })
+  const optIn = useMutation({
+    mutationFn: () => api.post(`/channels/${a.id}/ebay-opt-in/`),
+    onSuccess: () => setTimeout(() => setup.refetch(), 2000),
+    onError: (e) => setError(errorMessage(e)),
+  })
+  const addPlace = useMutation({
+    mutationFn: () => api.post(`/channels/${a.id}/ebay-location/`, place).then((r) => r.data),
+    onSuccess: (d) => { setChoice((c) => ({ ...c, merchant_location_key: d.merchant_location_key })); setup.refetch() },
+    onError: (e) => setError(errorMessage(e)),
+  })
+  const save = useMutation({
+    mutationFn: () => api.patch(`/channels/${a.id}/configure/`, choice),
+    onSuccess: onSaved,
+    onError: (e) => setError(errorMessage(e)),
+  })
+  const d = setup.data
+  return (
+    <div className="space-y-3 rounded bg-slate-50 p-3 text-sm">
+      {setup.isLoading && <p className="text-slate-500">Loading your eBay settings…</p>}
+      <ErrorText>{setup.isError ? errorMessage(setup.error) : ''}</ErrorText>
+      {d && !d.opted_in && (
+        <div className="space-y-2">
+          <p>eBay business policies are not switched on for this account. They hold your shipping, payment and return rules.</p>
+          <button className={btn} disabled={optIn.isPending} onClick={() => optIn.mutate()}>Switch on business policies</button>
+        </div>
+      )}
+      {d?.opted_in && POLICY_FIELDS.map(([key, list, label]) => (
+        <label key={key} className="block">
+          <span className="mb-1 block font-medium">{label}</span>
+          <select aria-label={label} className={input} value={choice[key]} onChange={(e) => setChoice({ ...choice, [key]: e.target.value })}>
+            <option value="">Choose…</option>
+            {d[list].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {!d[list].length && <span className="text-xs text-slate-500">Create one in eBay first (Account, then Business policies).</span>}
+        </label>
+      ))}
+      {d && (
+        <div className="space-y-2">
+          <label className="block">
+            <span className="mb-1 block font-medium">Item location</span>
+            <select aria-label="Item location" className={input} value={choice.merchant_location_key} onChange={(e) => setChoice({ ...choice, merchant_location_key: e.target.value })}>
+              <option value="">Choose…</option>
+              {d.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+          {!d.locations.length && (
+            <div className="flex flex-wrap items-end gap-2">
+              <input aria-label="Country code" className={`${input} !w-24`} maxLength={2} placeholder="US" value={place.country} onChange={(e) => setPlace({ ...place, country: e.target.value })} />
+              <input aria-label="Postal code" className={`${input} !w-32`} placeholder="Postal code" value={place.postal_code} onChange={(e) => setPlace({ ...place, postal_code: e.target.value })} />
+              <button className={btnGhost} disabled={addPlace.isPending} onClick={() => addPlace.mutate()}>Add location</button>
+            </div>
+          )}
+        </div>
+      )}
+      <p className="text-xs text-slate-500">Listings made through this app cannot be edited in eBay Seller Hub. Edit them here.</p>
+      <ErrorText>{error}</ErrorText>
+      <button className={btn} disabled={save.isPending || !d?.opted_in} onClick={() => save.mutate()}>Save eBay settings</button>
     </div>
   )
 }

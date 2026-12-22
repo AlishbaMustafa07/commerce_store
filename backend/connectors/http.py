@@ -19,6 +19,8 @@ class ChannelAuthError(ChannelError):
 class ChannelRequestError(ChannelError):
     """The channel refused this request as it is. Trying again will not help."""
     retryable = False
+    status_code = None
+    body = ""  # the channel's own answer, so a connector can read its error list
 
 
 class RateLimited(ChannelError):
@@ -62,7 +64,9 @@ def call(method, url, *, timeout=(5, 30), **kwargs):
     if 300 <= code < 400:
         raise ChannelRequestError("The store redirected the request. Use the exact https address of the store.")
     if 400 <= code < 500:
-        raise ChannelRequestError(f"The channel refused the request ({code}): {r.text[:200]}")
+        err = ChannelRequestError(f"The channel refused the request ({code}): {r.text[:200]}")
+        err.status_code, err.body = code, r.text
+        raise err
     if code >= 500:
         raise ChannelError(f"The channel had a problem ({code}).")
     return r

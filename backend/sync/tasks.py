@@ -24,7 +24,14 @@ def run_sync_job(self, job_id):
         job.status = SyncJob.Status.SKIPPED
         job.save(update_fields=["status", "updated_at"])
         return
-    kwargs = handlers.prepare(job)
+    try:
+        kwargs = handlers.prepare(job)
+    except RateLimited as exc:  # wait without using up this job's retries
+        handlers.limit_reached(job)
+        job.status = SyncJob.Status.RETRYING
+        job.save(update_fields=["status", "updated_at"])
+        run_sync_job.apply_async(args=[job.pk], countdown=min(exc.retry_after, 3600), queue="stock")
+        return
     if kwargs is None:
         job.status = SyncJob.Status.SKIPPED
         job.save(update_fields=["status", "updated_at"])
@@ -85,7 +92,26 @@ def check_orders():
 
 
 @shared_task
-def renew_tokens(): ...  # WooCommerce keys and Shopify offline tokens do not expire; eBay and Amazon will use this
+def renew_tokens():
+    """eBay access tokens last two hours and are renewed when used. This renews quiet accounts too, and warns the
+    seller before the 18-month refresh token runs out (it cannot be renewed; they must approve access again)."""
+    import time
+    from apps.channels.models import ChannelAccount, ConnectionStatus
+    from apps.notifications.services import notify
+
+    for a in ChannelAccount.objects.filter(channel="ebay", status=ConnectionStatus.CONNECTED).select_related("workspace"):
+        try:
+            get_connector("ebay")(a).access_token()
+            left = a.get_credentials().get("refresh_expires_at", 0) - time.time()
+            if 0 < left < 30 * 86400:
+                notify(a.workspace, "reconnect_soon", f"{a.name or 'Your eBay account'} needs to be reconnected within {int(left // 86400)} days.",
+                       dedupe_key=f"ebay-reconnect-soon:{a.pk}")
+        except ChannelAuthError as exc:
+            a.status, a.last_error = ConnectionStatus.NEEDS_ATTENTION, str(exc)
+            a.save(update_fields=["status", "last_error"])
+            notify(a.workspace, "reconnect_needed", f"{a.name or a.channel} needs to be reconnected. {exc}", dedupe_key=f"reconnect:{a.pk}")
+        except ChannelError:
+            continue  # eBay is busy; the next run tries again
 @shared_task
 def compare_stock(): ...
 @shared_task

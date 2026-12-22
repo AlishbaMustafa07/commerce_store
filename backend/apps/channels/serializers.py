@@ -2,7 +2,8 @@ from rest_framework import serializers
 
 from .models import ChannelAccount
 
-SETTING_KEYS = ("buffer", "max_shown", "locations", "write_location")
+SETTING_KEYS = ("buffer", "max_shown", "locations", "write_location", "marketplace", "fulfillment_policy_id",
+                "payment_policy_id", "return_policy_id", "merchant_location_key")
 
 
 class ChannelAccountSerializer(serializers.ModelSerializer):
@@ -23,3 +24,7 @@ class ConfigureSerializer(serializers.Serializer):
     locations = serializers.ListField(child=serializers.CharField(max_length=255), required=False, max_length=50)
     write_location = serializers.CharField(max_length=255, required=False, allow_blank=True)
     name = serializers.CharField(max_length=200, required=False)
+    fulfillment_policy_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    payment_policy_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    return_policy_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    merchant_location_key = serializers.CharField(max_length=100, required=False, allow_blank=True)

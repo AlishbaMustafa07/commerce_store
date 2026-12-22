@@ -151,3 +151,11 @@ SHOPIFY_SCOPES = os.environ.get(
     "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,"
     "read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders",
 )
+
+# eBay: RUNAME is the "redirect URL name" from the developer portal; its accepted URL must be
+# {BACKEND_URL}/api/v1/channels/ebay/callback/. VERIFICATION_TOKEN is 32-80 characters (letters, digits, _ or -).
+EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "")
+EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "")
+EBAY_RUNAME = os.environ.get("EBAY_RUNAME", "")
+EBAY_ENV = os.environ.get("EBAY_ENV", "production")  # or "sandbox"
+EBAY_VERIFICATION_TOKEN = os.environ.get("EBAY_VERIFICATION_TOKEN", "")

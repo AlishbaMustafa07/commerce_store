@@ -35,7 +35,7 @@ def ingest_order(account, data):
             channel_order_id=str(data["external_id"]),
             defaults={
                 "workspace": account.workspace, "number": str(data.get("number") or ""),
-                "ordered_at": data.get("ordered_at"), "currency": data.get("currency") or "USD",
+                "ordered_at": data.get("ordered_at"), "ship_by": data.get("ship_by"), "currency": data.get("currency") or "USD",
                 "total": _dec(data.get("total")), "status": OrderStatus.NEW,
             },
         )

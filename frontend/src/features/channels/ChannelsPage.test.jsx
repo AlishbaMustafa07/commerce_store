@@ -64,3 +64,32 @@ test('stock settings send the buffer and an empty maximum as no limit', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
   await waitFor(() => expect(patch).toHaveBeenCalledWith('/channels/1/configure/', { buffer: 3, max_shown: null }))
 })
+
+test('connecting eBay sends the chosen site, and the settings panel saves policy choices', async () => {
+  const ebay = { id: 3, channel: 'ebay', name: 'seller1', external_key: 'EBAY_US:u1', status: 'connected', last_error: '', last_sync: null, settings: { marketplace: 'EBAY_US' } }
+  vi.spyOn(api, 'get').mockImplementation((url) => {
+    if (url === '/channels/') return Promise.resolve({ data: { results: [ebay] } })
+    if (url.endsWith('/ebay-setup/')) return Promise.resolve({ data: {
+      opted_in: true, fulfillment_policies: [{ id: 'F1', name: 'Ship' }], payment_policies: [{ id: 'P1', name: 'Pay' }],
+      return_policies: [{ id: 'R1', name: 'Ret' }], locations: [{ id: 'loc1', name: 'Main' }] } })
+    return Promise.reject(new Error(url))
+  })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { authorize_url: 'https://auth.ebay.com/oauth2/authorize?x=1' } })
+  const patch = vi.spyOn(api, 'patch').mockResolvedValue({ data: {} })
+  const go = vi.spyOn(nav, 'redirect').mockImplementation(() => {})
+  renderWithApp(<ChannelsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'eBay' }))
+  fireEvent.change(screen.getByLabelText('eBay site'), { target: { value: 'EBAY_GB' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Connect eBay' }))
+  await waitFor(() => expect(go).toHaveBeenCalledWith('https://auth.ebay.com/oauth2/authorize?x=1'))
+  expect(post).toHaveBeenCalledWith('/channels/ebay/connect/', { marketplace: 'EBAY_GB' })
+
+  fireEvent.click(await screen.findByRole('button', { name: 'eBay settings' }))
+  fireEvent.change(await screen.findByLabelText('Shipping policy'), { target: { value: 'F1' } })
+  fireEvent.change(screen.getByLabelText('Payment policy'), { target: { value: 'P1' } })
+  fireEvent.change(screen.getByLabelText('Return policy'), { target: { value: 'R1' } })
+  fireEvent.change(screen.getByLabelText('Item location'), { target: { value: 'loc1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save eBay settings' }))
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/channels/3/configure/', {
+    fulfillment_policy_id: 'F1', payment_policy_id: 'P1', return_policy_id: 'R1', merchant_location_key: 'loc1' }))
+})

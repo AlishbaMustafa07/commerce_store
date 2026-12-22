@@ -1,5 +1,190 @@
-import Placeholder from '../../shared/components/Placeholder'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, errorMessage } from '../../shared/api/client'
+import { useAuth } from '../../shared/auth/AuthContext'
+import { Badge, ErrorText, Field, btn, btnDanger, btnGhost, input } from '../../shared/components/ui'
+
+const TONE = { draft: 'grey', awaiting_approval: 'blue', publishing: 'blue', in_review: 'blue', live: 'green', error: 'red', ended: 'grey' }
+const LABEL = { draft: 'Draft', awaiting_approval: 'Awaiting approval', publishing: 'Publishing…', in_review: 'In review', live: 'Live', error: 'Error', ended: 'Ended' }
 
 export default function ListingsPage() {
-  return <Placeholder title="Listing editor" description="Tab per channel, required fields, errors, AI compare, schedule" />
+  const { workspace, canEdit } = useAuth()
+  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const listings = useQuery({
+    queryKey: ['listings', workspace.id],
+    queryFn: () => api.get('/listings/').then((r) => r.data.results),
+    refetchInterval: (q) => (q.state.data?.some((l) => l.status === 'publishing') ? 3000 : 20000),
+  })
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Listing editor</h1>
+        {canEdit && <button className={btn} onClick={() => { setEditing(null); setCreating(true) }}>New eBay listing</button>}
+      </div>
+      {(creating || editing) && (
+        <ListingForm key={editing?.id ?? 'new'} listing={editing} onDone={() => { setCreating(false); setEditing(null) }} />
+      )}
+      {listings.isLoading && <p className="text-sm text-slate-500">Loading…</p>}
+      {listings.isSuccess && !listings.data.length && <p className="text-sm text-slate-500">No listings yet.</p>}
+      <div className="space-y-3">
+        {(listings.data ?? []).map((l) => <ListingRow key={l.id} listing={l} canEdit={canEdit} onEdit={() => { setCreating(false); setEditing(l) }} />)}
+      </div>
+    </section>
+  )
+}
+
+function ListingRow({ listing: l, canEdit, onEdit }) {
+  const qc = useQueryClient()
+  const [error, setError] = useState('')
+  const [problems, setProblems] = useState([])
+  const [checked, setChecked] = useState(false)
+  const done = () => qc.invalidateQueries({ queryKey: ['listings'] })
+  const mutation = (path, after) => ({
+    mutationFn: () => api.post(`/listings/${l.id}/${path}/`).then((r) => r.data),
+    onSuccess: (d) => { setError(''); after?.(d); done() },
+    onError: (e) => { const p = e.response?.data?.problems; if (p) setProblems(p); else setError(errorMessage(e)) },
+  })
+  const validate = useMutation(mutation('validate', (d) => { setProblems(d.problems); setChecked(true) }))
+  const publish = useMutation(mutation('publish', () => setProblems([])))
+  const end = useMutation(mutation('end'))
+  const live = l.status === 'live'
+  return (
+    <div className="space-y-2 rounded border border-slate-200 bg-white p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">{l.content?.title || `Listing ${l.id}`}</h3>
+          <p className="text-sm text-slate-500">eBay · {l.variants.length} variant{l.variants.length === 1 ? '' : 's'}{l.content?.ebay_listing_id ? ` · eBay item ${l.content.ebay_listing_id}` : ''}</p>
+        </div>
+        <Badge tone={TONE[l.status]}>{LABEL[l.status]}</Badge>
+      </div>
+      {l.errors?.length > 0 && <ul className="list-disc rounded bg-red-50 py-2 pl-7 pr-3 text-sm text-red-700">{l.errors.map((m) => <li key={m}>{m}</li>)}</ul>}
+      {problems.length > 0 && <ul aria-label="Problems" className="list-disc rounded bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-800">{problems.map((m) => <li key={m}>{m}</li>)}</ul>}
+      {checked && !problems.length && <p role="status" className="text-sm text-green-700">Ready to publish.</p>}
+      <ErrorText>{error}</ErrorText>
+      {canEdit && (
+        <div className="flex flex-wrap gap-2">
+          {l.status !== 'publishing' && <button className={btnGhost} onClick={onEdit}>Edit</button>}
+          {!live && l.status !== 'publishing' && <button className={btnGhost} onClick={() => validate.mutate()}>Check</button>}
+          {!live && l.status !== 'publishing' && <button className={btn} onClick={() => publish.mutate()}>{l.status === 'ended' ? 'Relist' : 'Publish'}</button>}
+          {live && <button className={btnDanger} onClick={() => window.confirm('End this listing on eBay?') && end.mutate()}>End listing</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ListingForm({ listing, onDone }) {
+  const qc = useQueryClient()
+  const c = listing?.content ?? {}
+  const [account, setAccount] = useState(listing?.channel_account ?? '')
+  const [productId, setProductId] = useState(listing?.product ?? '')
+  const [title, setTitle] = useState(c.title ?? '')
+  const [description, setDescription] = useState(c.description ?? '')
+  const [categoryId, setCategoryId] = useState(c.category_id ?? '')
+  const [aspects, setAspects] = useState(c.aspects ?? {})
+  const [prices, setPrices] = useState(Object.fromEntries((listing?.variants ?? []).map((v) => [v.variant, v.price ?? ''])))
+  const [q, setQ] = useState('')
+  const [error, setError] = useState('')
+
+  const accounts = useQuery({
+    queryKey: ['channels-ebay'],
+    queryFn: () => api.get('/channels/').then((r) => r.data.results.filter((x) => x.channel === 'ebay' && x.status === 'connected')),
+  })
+  const products = useQuery({ queryKey: ['products-pick'], queryFn: () => api.get('/products/', { params: { page_size: 100 } }).then((r) => r.data.results) })
+  const product = (products.data ?? []).find((p) => p.id === Number(productId))
+  const suggestions = useQuery({
+    queryKey: ['ebay-categories', account, q], enabled: Boolean(account) && q.length >= 2,
+    queryFn: () => api.get(`/channels/${account}/ebay-categories/`, { params: { q } }).then((r) => r.data),
+  })
+  const specifics = useQuery({
+    queryKey: ['ebay-aspects', account, categoryId], enabled: Boolean(account && categoryId),
+    queryFn: () => api.get(`/channels/${account}/ebay-aspects/`, { params: { category_id: categoryId } }).then((r) => r.data),
+  })
+  const pick = (p) => {
+    setProductId(p)
+    const found = (products.data ?? []).find((x) => x.id === Number(p))
+    if (found && !listing) { setTitle(found.title.slice(0, 80)); setDescription(found.description || '') }
+  }
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        product: Number(productId), channel_account: Number(account),
+        content: { title, description, category_id: categoryId, condition: 'NEW', aspects },
+        variants: product.variants.filter((v) => prices[v.id] !== undefined && prices[v.id] !== '').map((v) => ({ variant: v.id, price: prices[v.id] })),
+      }
+      return listing ? api.patch(`/listings/${listing.id}/`, body) : api.post('/listings/', body)
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['listings'] }); onDone() },
+    onError: (e) => setError(errorMessage(e)),
+  })
+  const setAspect = (name, value) => setAspects((a) => ({ ...a, [name]: value ? [value] : [] }))
+
+  return (
+    <form className="space-y-3 rounded border border-slate-200 bg-white p-4" onSubmit={(e) => { e.preventDefault(); setError(''); save.mutate() }}>
+      <h2 className="font-semibold">{listing ? 'Edit eBay listing' : 'New eBay listing'}</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="eBay account">
+          <select className={input} required disabled={Boolean(listing)} value={account} onChange={(e) => setAccount(e.target.value)}>
+            <option value="">Choose…</option>
+            {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name || a.external_key}</option>)}
+          </select>
+        </Field>
+        <Field label="Product">
+          <select className={input} required disabled={Boolean(listing)} value={productId} onChange={(e) => pick(e.target.value)}>
+            <option value="">Choose…</option>
+            {(products.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+        </Field>
+      </div>
+      <Field label={`Title (${title.length}/80)`}>
+        <input className={input} required maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="Description">
+        <textarea className={input} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <div className="space-y-1">
+        <Field label="eBay category">
+          <input className={input} placeholder="Search, for example “coffee mug”" value={q} onChange={(e) => setQ(e.target.value)} />
+        </Field>
+        {categoryId && <p className="text-sm">Chosen category: <strong>{categoryId}</strong></p>}
+        <ErrorText>{suggestions.isError ? errorMessage(suggestions.error) : ''}</ErrorText>
+        <ul className="text-sm">
+          {(suggestions.data ?? []).map((s) => (
+            <li key={s.id}><button type="button" className="text-left underline" onClick={() => { setCategoryId(s.id); setQ('') }}>{s.name}</button> <span className="text-slate-500">{s.path}</span></li>
+          ))}
+        </ul>
+      </div>
+      {specifics.data && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Item specifics</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {specifics.data.filter((s) => !(product?.variants ?? []).some((v) => s.name in (v.options ?? {}))).slice(0, 30).map((s) => (
+              <label key={s.name} className="block text-sm">
+                <span className="mb-1 block">{s.name}{s.required ? ' *' : ''}</span>
+                <input aria-label={s.name} className={input} list={`dl-${s.name}`} required={s.required} value={(aspects[s.name] ?? [''])[0] ?? ''} onChange={(e) => setAspect(s.name, e.target.value)} />
+                {s.values.length > 0 && <datalist id={`dl-${s.name}`}>{s.values.slice(0, 50).map((v) => <option key={v} value={v} />)}</datalist>}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {product && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Price per variant (leave empty to not sell a variant here)</p>
+          {product.variants.map((v) => (
+            <label key={v.id} className="flex items-center gap-2 text-sm">
+              <span className="w-40 truncate">{v.sku}{Object.values(v.options ?? {}).length ? ` · ${Object.values(v.options).join(' / ')}` : ''}</span>
+              <input aria-label={`Price ${v.sku}`} className={`${input} !w-28`} type="number" min="0.01" step="0.01" value={prices[v.id] ?? ''} onChange={(e) => setPrices({ ...prices, [v.id]: e.target.value })} />
+            </label>
+          ))}
+        </div>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <div className="flex gap-2">
+        <button className={btn} disabled={save.isPending}>Save draft</button>
+        <button type="button" className={btnGhost} onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  )
 }

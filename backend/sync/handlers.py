@@ -17,8 +17,18 @@ def prepare(job):
         if lv is None:
             return None
         # Read the count now, not when the job was queued, so the newest number is always the one sent.
-        return {"listing_variant_id": lv.pk, "quantity": current_channel_quantity(lv),
+        qty = current_channel_quantity(lv)
+        if job.channel_account.channel == "ebay":
+            from . import ebay
+            if lv.quantity_sent == qty:
+                return None  # a newer job already sent this number: do not spend one of eBay's daily revisions
+            if ebay.used_today(job.channel_account, lv.listing_id) >= ebay.DAILY_LIMIT:
+                from connectors.http import RateLimited
+                raise RateLimited("eBay's daily limit of changes to this listing is reached.", retry_after=ebay.seconds_to_reset())
+        return {"listing_variant_id": lv.pk, "quantity": qty,
                 **({"idempotency_key": job.idempotency_key} if job.channel_account.channel == "shopify" else {})}
+    if job.type in ("publish", "end_listing"):
+        return {"listing_id": p["listing_id"]}
     if job.type == "import_orders":
         return {"since": p.get("since") or job.channel_account.settings.get("orders_cursor")}
     if job.type == "import_products":
@@ -35,6 +45,14 @@ def finish(job, result):
         from apps.stock.services import current_channel_quantity
         lv = ListingVariant.objects.select_related("listing__channel_account").get(pk=job.payload["listing_variant_id"])
         ListingVariant.objects.filter(pk=lv.pk).update(quantity_sent=current_channel_quantity(lv))
+        if account.channel == "ebay":
+            from . import ebay
+            ebay.record(account, lv.listing_id)
+    elif job.type == "publish":
+        _finish_publish(job, result)
+    elif job.type == "end_listing":
+        from apps.listings.models import Listing, ListingStatus
+        Listing.objects.filter(pk=job.payload["listing_id"]).update(status=ListingStatus.ENDED)
     elif job.type == "import_orders":
         from apps.notifications.services import notify
         from apps.orders.services import ingest_order
@@ -62,9 +80,28 @@ def finish(job, result):
         Order.objects.filter(pk=shipment.order_id, status__in=[OrderStatus.NEW, OrderStatus.ACCEPTED, OrderStatus.OVERSOLD]).update(status=OrderStatus.SHIPPED)
 
 
+def _finish_publish(job, result):
+    from apps.listings.models import Listing, ListingStatus, ListingVariant
+    listing = Listing.objects.get(pk=job.payload["listing_id"])
+    listing.external_id = result["external_id"]
+    listing.status, listing.errors = ListingStatus.LIVE, []
+    listing.content = {**listing.content, "ebay_listing_id": result["listing_id"], "group_key": result["group_key"]}
+    listing.save(update_fields=["external_id", "status", "errors", "content"])
+    for lv in listing.variants.select_related("variant"):
+        offer = result["offers"].get(str(lv.pk))
+        if offer:
+            ListingVariant.objects.filter(pk=lv.pk).update(
+                external_id=offer, channel_sku=lv.channel_sku or lv.variant.sku, inventory_item_id=lv.channel_sku or lv.variant.sku,
+                quantity_sent=result["quantities"].get(str(lv.pk)))
+
+
 def failed(job, message, alert=True):
     """Called when a job has failed for good. alert=False when the user is already told another way."""
     from apps.notifications.services import notify
+    if job.type == "publish":
+        from apps.listings.models import Listing, ListingStatus
+        Listing.objects.filter(pk=job.payload.get("listing_id")).update(
+            status=ListingStatus.ERROR, errors=[m.strip() for m in message.split(" | ") if m.strip()] or [message])
     if job.type == "import_products":
         from apps.catalog.models import ImportJob
         ImportJob.objects.filter(pk=job.payload.get("import_job_id")).update(status="failed", error=message, finished_at=timezone.now())
@@ -72,6 +109,17 @@ def failed(job, message, alert=True):
         return
     account = job.channel_account
     names = {"update_stock": "A stock update", "update_price": "A price update", "send_tracking": "Sending tracking",
-             "import_orders": "Checking for new orders", "import_products": "Importing products"}
+             "import_orders": "Checking for new orders", "import_products": "Importing products",
+             "publish": "Publishing a listing", "end_listing": "Ending a listing"}
     notify(account.workspace, "sync_failed", f"{names.get(job.type, 'A sync')} to {account.name or account.channel} failed: {message}",
            dedupe_key=f"sync-failed:{account.pk}:{job.type}")
+
+
+def limit_reached(job):
+    """eBay's daily revision limit stopped a stock change; the seller hears about it once a day."""
+    from django.utils import timezone as tz
+    from apps.notifications.services import notify
+    account = job.channel_account
+    notify(account.workspace, "sync_delayed",
+           f"eBay allows a limited number of changes per listing each day. Some stock updates to {account.name or account.channel} will be sent tomorrow.",
+           dedupe_key=f"ebay-limit:{account.pk}:{tz.now().date()}")

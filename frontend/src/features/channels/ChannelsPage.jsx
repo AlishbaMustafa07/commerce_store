@@ -10,7 +10,9 @@ import ChannelCard from './ChannelCard'
 const KINDS = {
   woocommerce: { label: 'WooCommerce', field: 'store_url', placeholder: 'my-store.com', hint: 'Your store must use https. You will approve access on your store.' },
   shopify: { label: 'Shopify', field: 'shop', placeholder: 'my-shop.myshopify.com', hint: 'You will install the app on your shop.' },
+  ebay: { label: 'eBay', field: 'marketplace', hint: 'You will sign in to eBay and approve access. Listings made here cannot be edited in eBay Seller Hub, only in this app.' },
 }
+const SITES = { EBAY_US: 'United States', EBAY_GB: 'United Kingdom', EBAY_DE: 'Germany', EBAY_AU: 'Australia', EBAY_CA: 'Canada', EBAY_FR: 'France', EBAY_IT: 'Italy', EBAY_ES: 'Spain' }
 
 export default function ChannelsPage() {
   const { workspace, canManage } = useAuth()
@@ -18,6 +20,7 @@ export default function ChannelsPage() {
   const [sp, setSp] = useSearchParams()
   const [kind, setKind] = useState('woocommerce')
   const [address, setAddress] = useState('')
+  const [site, setSite] = useState('EBAY_US')
   const [error, setError] = useState('')
 
   const accounts = useQuery({
@@ -51,7 +54,7 @@ export default function ChannelsPage() {
       {canManage && (
         <form
           className="max-w-xl space-y-3 rounded border border-slate-200 bg-white p-4"
-          onSubmit={(e) => { e.preventDefault(); setError(''); connect.mutate({ channel: kind, value: address }) }}
+          onSubmit={(e) => { e.preventDefault(); setError(''); connect.mutate({ channel: kind, value: kind === 'ebay' ? site : address }) }}
         >
           <h2 className="font-semibold">Connect a channel</h2>
           <div className="flex gap-2">
@@ -62,9 +65,17 @@ export default function ChannelsPage() {
               </button>
             ))}
           </div>
-          <Field label={k.field === 'shop' ? 'Shop address' : 'Store address'}>
-            <input className={input} required placeholder={k.placeholder} value={address} onChange={(e) => setAddress(e.target.value)} />
-          </Field>
+          {kind === 'ebay' ? (
+            <Field label="eBay site">
+              <select className={input} value={site} onChange={(e) => setSite(e.target.value)}>
+                {Object.entries(SITES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label={k.field === 'shop' ? 'Shop address' : 'Store address'}>
+              <input className={input} required placeholder={k.placeholder} value={address} onChange={(e) => setAddress(e.target.value)} />
+            </Field>
+          )}
           <p className="text-xs text-slate-500">{k.hint}</p>
           <button className={btn} disabled={connect.isPending}>Connect {k.label}</button>
         </form>
@@ -75,7 +86,7 @@ export default function ChannelsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         {(accounts.data ?? []).map((a) => (
           <ChannelCard key={a.id} account={a} canManage={canManage} onChange={refresh}
-            reconnect={() => connect.mutate({ channel: a.channel, value: a.external_key })} />
+            reconnect={() => connect.mutate({ channel: a.channel, value: a.channel === 'ebay' ? a.settings.marketplace : a.external_key })} />
         ))}
       </div>
     </section>

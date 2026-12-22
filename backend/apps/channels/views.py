@@ -16,6 +16,7 @@ from apps.workspaces.mixins import WorkspaceScopedMixin
 from apps.workspaces.models import Role
 from apps.workspaces.permissions import WorkspaceRolePermission
 from connectors import IMPLEMENTED, get_connector
+from connectors.ebay.connector import MARKETPLACES
 from connectors.http import ChannelError, ChannelRequestError, assert_public_https_url
 from connectors.shopify.connector import valid_shop
 from connectors.woocommerce.connector import normalize_store_url
@@ -92,6 +93,66 @@ class ChannelAccountViewSet(WorkspaceScopedMixin, viewsets.ReadOnlyModelViewSet)
             raise ValidationError(str(exc))
 
 
+    def _ebay(self, acct):
+        if acct.channel != "ebay":
+            raise ValidationError("This is only for eBay accounts.")
+        self._live(acct)
+        return get_connector("ebay")(acct)
+
+    @action(detail=True, methods=["get"], url_path="ebay-setup")
+    def ebay_setup(self, request, pk=None):
+        """Policies and locations the seller can choose from (needed before the first listing)."""
+        try:
+            return Response(self._ebay(self.get_object()).setup_status())
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+
+    @action(detail=True, methods=["post"], url_path="ebay-opt-in")
+    def ebay_opt_in(self, request, pk=None):
+        """Business policies must be switched on once per seller account."""
+        try:
+            self._ebay(self.get_object()).opt_in_policies()
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+        return Response(status=202)
+
+    @action(detail=True, methods=["post"], url_path="ebay-location")
+    def ebay_location(self, request, pk=None):
+        acct = self.get_object()
+        d = request.data
+        country, postal = (d.get("country") or "").upper(), (d.get("postal_code") or "").strip()
+        if len(country) != 2 or not postal:
+            raise ValidationError("Enter a two-letter country and a postal code.")
+        key = f"loc-{secrets.token_hex(4)}"
+        try:
+            self._ebay(acct).create_location(key, (d.get("name") or "Warehouse")[:100], country, postal[:20], (d.get("city") or "")[:60], (d.get("state") or "")[:60])
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+        acct.settings["merchant_location_key"] = key
+        acct.save(update_fields=["settings"])
+        return Response({"merchant_location_key": key}, status=201)
+
+    @action(detail=True, methods=["get"], url_path="ebay-categories")
+    def ebay_categories(self, request, pk=None):
+        q = (request.query_params.get("q") or "").strip()
+        if len(q) < 2:
+            raise ValidationError("Type at least two letters.")
+        try:
+            return Response(self._ebay(self.get_object()).category_suggestions(q[:350]))
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+
+    @action(detail=True, methods=["get"], url_path="ebay-aspects")
+    def ebay_aspects(self, request, pk=None):
+        cid = (request.query_params.get("category_id") or "").strip()
+        if not cid.isdigit():
+            raise ValidationError("Choose a category.")
+        try:
+            return Response(self._ebay(self.get_object()).category_aspects(cid))
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+
+
 class ConnectView(APIView):
     """Start connecting a channel. Returns the address the seller approves access at."""
     permission_classes = [WorkspaceRolePermission]
@@ -125,6 +186,20 @@ class ConnectView(APIView):
             state = make_state(account)
             auth_url = get_connector("shopify")(account).connect(
                 shop=shop, state=state, redirect_uri=f"{settings.BACKEND_URL}/api/v1/channels/shopify/callback/")
+        elif channel == "ebay":
+            marketplace = (request.data.get("marketplace") or "EBAY_US").upper()
+            if marketplace not in MARKETPLACES:
+                raise ValidationError({"marketplace": "Choose a supported eBay site."})
+            # The real seller is learned when eBay sends them back; until then the key is a placeholder.
+            account = ChannelAccount.objects.create(
+                workspace=ws, channel="ebay", name=f"eBay {marketplace[5:]}", country=marketplace[5:7] if len(marketplace) > 6 else "US",
+                external_key=f"{marketplace}:pending-{secrets.token_hex(6)}", settings={"marketplace": marketplace})
+            state = make_state(account)
+            try:
+                auth_url = get_connector("ebay")(account).connect(state=state)
+            except ChannelRequestError as exc:
+                account.delete()
+                raise ValidationError(str(exc))
         else:
             raise ValidationError("This channel is not available yet.")
         audit.log(request.user, ws, "channel.connect_started", account)
@@ -189,3 +264,37 @@ class ShopifyCallback(APIView):
             account.save(update_fields=["last_error", "settings"])
             return fail(str(exc))
         return HttpResponseRedirect(FRONT("/channels?connected=shopify"))
+
+
+class EbayCallback(APIView):
+    """eBay sends the seller's browser here (the RuName's accepted URL) after they approve."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        fail = lambda why: HttpResponseRedirect(FRONT("/channels?" + urlencode({"error": why})))  # noqa: E731
+        account = read_state(request.query_params.get("state", ""))
+        code = request.query_params.get("code", "")
+        if not account or account.channel != "ebay" or not code:
+            return fail("This connection link expired or was cancelled. Please start again.")
+        try:
+            who = get_connector("ebay")(account).finish_connect(code)
+        except ChannelError as exc:
+            if "pending-" in account.external_key:
+                account.delete()  # a connection that never completed leaves nothing behind
+            return fail(str(exc))
+        marketplace = account.settings.get("marketplace", "EBAY_US")
+        key = f"{marketplace}:{who['user_id'] or who['username'] or account.pk}"
+        existing = ChannelAccount.objects.filter(workspace=account.workspace, channel="ebay", external_key=key).exclude(pk=account.pk).first()
+        if existing:  # reconnecting an account we already know: keep its listings and settings
+            existing.credentials_encrypted = account.credentials_encrypted
+            existing.status, existing.last_error = ConnectionStatus.CONNECTED, ""
+            existing.save(update_fields=["credentials_encrypted", "status", "last_error"])
+            account.delete()
+            return HttpResponseRedirect(FRONT("/channels?connected=ebay"))
+        account.external_key = key
+        account.name = who["username"] or account.name
+        account.settings.update({"ebay_user_id": who["user_id"], "ebay_username": who["username"]})
+        account.status, account.last_error = ConnectionStatus.CONNECTED, ""
+        account.save(update_fields=["external_key", "name", "settings", "status", "last_error"])
+        return HttpResponseRedirect(FRONT("/channels?connected=ebay"))
