@@ -11,6 +11,23 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-key-change-me-012
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
+# DJANGO_ENV=production turns on every safety setting and refuses to start with development defaults.
+PRODUCTION = os.environ.get("DJANGO_ENV") == "production"
+if PRODUCTION:
+    import sys
+    from django.core.exceptions import ImproperlyConfigured
+    DEBUG = False
+    _missing = []
+    if SECRET_KEY.startswith("dev-insecure") or SECRET_KEY == "change-me" or len(SECRET_KEY) < 50:
+        _missing.append("DJANGO_SECRET_KEY (at least 50 random characters)")
+    for _name in ("CREDENTIALS_KEY", "DATABASE_URL", "BACKEND_URL", "FRONTEND_URL", "CORS_ALLOWED_ORIGINS"):
+        if not os.environ.get(_name):
+            _missing.append(_name)
+    if ALLOWED_HOSTS == ["localhost", "127.0.0.1"]:
+        _missing.append("DJANGO_ALLOWED_HOSTS")
+    if _missing and "pytest" not in sys.modules:
+        raise ImproperlyConfigured("Production needs these settings: " + ", ".join(_missing))
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -109,7 +126,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_THROTTLE_RATES": {"auth": "30/min"},
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.UserRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {"auth": "30/min", "user": "600/min", "ai": "20/min", "bulk": "30/min"},
 }
 SIMPLE_JWT = {"ACCESS_TOKEN_LIFETIME": timedelta(minutes=30), "REFRESH_TOKEN_LIFETIME": timedelta(days=7)}
 SPECTACULAR_SETTINGS = {"TITLE": "Multichannel Listing Platform API", "VERSION": "1.0.0"}
@@ -187,3 +205,15 @@ CELERY_BEAT_SCHEDULE["purge-expired-workspaces"] = {"task": "apps.billing.tasks.
 
 APPROVAL_ALERT_HOURS = 48  # AG-5
 CELERY_BEAT_SCHEDULE["stale-approvals"] = {"task": "sync.tasks.check_stale_approvals", "schedule": 3600.0}
+
+if PRODUCTION:  # the app sits behind an HTTPS proxy or load balancer that sets X-Forwarded-Proto
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "1") == "1"
+    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    X_FRAME_OPTIONS = "DENY"
+    SECURE_REFERRER_POLICY = "same-origin"
+    CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o]

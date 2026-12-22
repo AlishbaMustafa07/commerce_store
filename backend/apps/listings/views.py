@@ -3,6 +3,7 @@ from rest_framework import filters, mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from apps.audit import services as audit
 from apps.catalog.itemjobs import new_job
@@ -26,6 +27,7 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
                      mixins.ListModelMixin, viewsets.GenericViewSet):
     queryset = Listing.objects.select_related("channel_account", "product").prefetch_related("variants__variant")
     serializer_class = ListingSerializer
+    throttle_scope = None  # set per action (bulk, transfer)
     filter_backends = [filters.OrderingFilter]
     ordering = ["-id"]
 
@@ -91,7 +93,7 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
             raise ValidationError({field: f"A list of 1 to {limit} IDs."})
         return list(dict.fromkeys(value))
 
-    @action(detail=False, methods=["post"])
+    @action(detail=False, methods=["post"], throttle_classes=[ScopedRateThrottle], throttle_scope="bulk")
     def bulk(self, request):
         """LI-8: publish, update, end or relist many listings. Returns a job ID; jobs/{id} has a result for every listing."""
         action_name = request.data.get("action")
@@ -103,7 +105,7 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
         audit.log(request.user, request.workspace, f"listing.bulk_{action_name}", after={"count": len(ids)})
         return Response({"job_id": job.pk, "total": len(ids)}, status=202)
 
-    @action(detail=False, methods=["post"])
+    @action(detail=False, methods=["post"], throttle_classes=[ScopedRateThrottle], throttle_scope="bulk")
     def transfer(self, request):
         """LI-7: copy listings (or products) to another channel. With preview=true nothing is created and each item shows
         what it would look like and what is missing. Otherwise returns a job ID."""

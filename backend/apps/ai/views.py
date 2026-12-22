@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit import services as audit
@@ -22,6 +23,8 @@ class AIView(APIView):
     """Writers can use the AI tools too. They only ever return proposals: saving one is a normal listing edit."""
     permission_classes = [WorkspaceRolePermission]
     write_roles = EDIT_ROLES | {Role.WRITER}
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai"
 
     def get_object(self, model, pk, label):
         obj = model.objects.filter(pk=pk, workspace=self.request.workspace).first() if str(pk).isdigit() else None

@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit import services as audit
@@ -84,6 +85,8 @@ class PriceImportView(APIView):
     """PC-8: CSV of cost, price, minimum and maximum per SKU. Returns a job ID (jobs/{id}) with a result for each row."""
     permission_classes = [WorkspaceRolePermission]
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "bulk"
 
     def post(self, request):
         f = request.FILES.get("file")

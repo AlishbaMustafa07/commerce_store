@@ -23,6 +23,7 @@ ORDER_TOPICS = {"order.created", "order.updated", "orders/create", "orders/updat
 class PublicWebhookView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []  # senders share addresses; every request is checked by its signature instead
 
 
 def _account(channel, account_id):

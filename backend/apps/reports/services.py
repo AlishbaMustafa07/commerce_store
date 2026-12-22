@@ -52,7 +52,7 @@ def collect(workspace, start, end, tz, channel=None, group_by="channel"):
     orders = Order.objects.filter(workspace=workspace, ordered_at__gte=lo, ordered_at__lt=hi).exclude(status=OrderStatus.CANCELLED)
     if channel:
         orders = orders.filter(channel_account__channel=channel)
-    orders = orders.select_related("channel_account").prefetch_related("lines__variant")
+    orders = orders.select_related("channel_account").prefetch_related("lines__variant").iterator(chunk_size=500)  # never all at once
     rates = rates_for(workspace)
     fee_rules = {r.channel_account_id: r for r in PriceRule.objects.filter(workspace=workspace, variant__isnull=True)}
     groups, missing = defaultdict(_blank), set()

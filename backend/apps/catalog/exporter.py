@@ -14,13 +14,27 @@ class Echo:
         return value
 
 
+CHUNK = 500  # products loaded at a time, so a 50,000-SKU export never holds everything in memory
+
+
+def _chunks(ids):
+    for i in range(0, len(ids), CHUNK):
+        yield ids[i:i + CHUNK]
+
+
 def rows(products):
-    """products: queryset with variants and tags prefetched. Yields CSV text lines."""
-    products = list(products)
-    option_names = sorted({k for p in products for v in p.variants.all() for k in v.options})
+    """products: queryset. Yields CSV text lines, loading CHUNK products at a time."""
+    from .models import Variant
+    model = products.model
+    ids = list(products.values_list("pk", flat=True))
+    option_names = set()
+    for chunk in _chunks(ids):
+        for options in Variant.objects.filter(product_id__in=chunk).values_list("options", flat=True):
+            option_names.update(options or {})
+    option_names = sorted(option_names)
     writer = csv.writer(Echo())
     yield writer.writerow(BASE_COLUMNS + [f"option:{n}" for n in option_names])
-    for p in products:
+    for p in _loaded(model, ids):
         tags = "|".join(sorted(t.name for t in p.tags.all()))
         variants = list(p.variants.all()) or [None]
         for v in variants:
@@ -32,3 +46,11 @@ def rows(products):
                 safe("|".join(p.bullets)), safe(tags), safe("|".join(p.images)),
                 *[safe(v.options.get(n, "")) if v else "" for n in option_names],
             ])
+
+
+def _loaded(model, ids):
+    for chunk in _chunks(ids):
+        found = {p.pk: p for p in model.objects.filter(pk__in=chunk).prefetch_related("variants", "tags")}
+        for pk in chunk:
+            if pk in found:
+                yield found[pk]
