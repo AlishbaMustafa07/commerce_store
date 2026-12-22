@@ -66,6 +66,7 @@ def parse_row(row):
         "sku": sku,
         "gtin": gtin,
         "cost": _decimal(r.get("cost", ""), "cost", errors, 10),
+        "price": _decimal(r.get("price", ""), "price", errors, 10),
         "weight": _decimal(r.get("weight", ""), "weight", errors, 7),
         "options": {k[7:].strip(): v for k, v in r.items() if k.startswith("option:") and v},
         "group": r.get("group", ""),
@@ -117,6 +118,8 @@ def import_row(job, d, groups):
         variant.options = d["options"]
     if d["cost"] is not None:
         variant.cost = d["cost"]
+    if d["price"] is not None:
+        variant.price = d["price"]
     if d["weight"] is not None:
         variant.weight = d["weight"]
     variant.save()

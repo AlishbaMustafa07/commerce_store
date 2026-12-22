@@ -5,6 +5,7 @@ Listings: Listings Items API (one SKU = one offer). Product types and their requ
 Definitions API. Orders: Orders API v0, asked without buyer details so no restricted data is needed."""
 import re
 import time
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
@@ -355,6 +356,22 @@ class Connector(BaseConnector):
         self._patch(self._sku(listing_variant_id), "/attributes/purchasable_offer", [{
             "marketplace_id": self.mid, "currency": self.currency,
             "our_price": [{"schedule": [{"value_with_tax": float(price)}]}]}])
+
+    def competitive_offers(self, listing_variant_id):
+        """Current offers on this item (Product Pricing API), for the repricer. Needs the Pricing role on the app."""
+        sku = self._sku(listing_variant_id)
+        r = self._request("GET", f"/products/pricing/v0/listings/{quote(sku, safe='')}/offers",
+                          params={"MarketplaceId": self.mid, "ItemCondition": "New", "CustomerType": "Consumer"})
+        offers = []
+        for o in self._json(r).get("payload", {}).get("Offers", []) or []:
+            try:
+                price = Decimal(str((o.get("ListingPrice") or {}).get("Amount")))
+                shipping = Decimal(str((o.get("Shipping") or {}).get("Amount") or 0))
+            except (InvalidOperation, TypeError):
+                continue
+            offers.append({"seller_id": o.get("SellerId", ""), "landed": price + shipping, "mine": bool(o.get("MyOffer")),
+                           "buy_box": bool(o.get("IsBuyBoxWinner")), "shipping": shipping})
+        return offers
 
     # ---- orders ----
     def import_orders(self, since=None):

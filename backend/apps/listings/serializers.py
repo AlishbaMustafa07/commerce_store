@@ -4,6 +4,8 @@ from rest_framework import serializers
 from apps.catalog.models import Product, Variant
 from apps.channels.models import ChannelAccount
 
+from apps.pricing.services import PriceBelowMinimum, can_override, check_minimum, set_price
+
 from .models import Listing, ListingVariant
 
 CONTENT_KEYS = {"title", "description", "category_id", "condition", "aspects", "images", "option_aspects",
@@ -56,10 +58,22 @@ class ListingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("A listing cannot move to another product or channel.")
         if account.channel not in ("ebay", "amazon", "bestbuy"):
             raise serializers.ValidationError({"channel_account": "Creating listings is available for eBay, Amazon and Best Buy so far."})
+        override = self._may_override()
+        existing = {lv.variant_id: lv.price for lv in self.instance.variants.all()} if self.instance else {}
         for item in attrs.get("variants", []):
             if item["variant"].product_id != product.id or item["variant"].workspace_id != ws.id:
                 raise serializers.ValidationError({"variants": "A variant does not belong to this product."})
+            price = item.get("price")
+            if price is not None and existing.get(item["variant"].id) != price:  # PC-3: not below the minimum
+                try:
+                    check_minimum(account, item["variant"], price, can_override=override)
+                except PriceBelowMinimum as exc:
+                    raise serializers.ValidationError({"variants": f"{item['variant'].sku}: {exc} Only an Owner or Admin can go lower."})
         return attrs
+
+    def _may_override(self):
+        request = self.context["request"]
+        return can_override(getattr(request, "membership", None)) and request.data.get("override_minimum") is True
 
     @transaction.atomic
     def create(self, validated):
@@ -80,13 +94,17 @@ class ListingSerializer(serializers.ModelSerializer):
             self._set_variants(listing, items)
         return listing
 
-    @staticmethod
-    def _set_variants(listing, items):
+    def _set_variants(self, listing, items):
         keep = []
+        request = self.context["request"]
         for it in items:
             v = it["variant"]
-            lv, _ = ListingVariant.objects.update_or_create(
-                listing=listing, variant=v, defaults={"price": it.get("price"), "channel_sku": v.sku})
+            lv, _ = ListingVariant.objects.get_or_create(listing=listing, variant=v, defaults={"channel_sku": v.sku})
             keep.append(lv.pk)
+            price = it.get("price")
+            if price is None:
+                ListingVariant.objects.filter(pk=lv.pk).update(price=None)
+            else:  # logged with the minimum check (PC-3, PC-7)
+                set_price(lv, price, user=request.user, reason="Edited on the listing", override=self._may_override())
         # A variant already on eBay is not silently dropped: ending the listing is a separate, deliberate step.
         listing.variants.exclude(pk__in=keep).filter(external_id="").delete()

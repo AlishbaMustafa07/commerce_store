@@ -30,6 +30,11 @@ def prepare(job):
                 raise RateLimited("eBay's daily limit of changes to this listing is reached.", retry_after=ebay.seconds_to_reset())
         return {"listing_variant_id": lv.pk, "quantity": qty,
                 **({"idempotency_key": job.idempotency_key} if job.channel_account.channel == "shopify" else {})}
+    if job.type == "update_price":
+        lv = ListingVariant.objects.filter(pk=p.get("listing_variant_id")).first()
+        if lv is None or lv.price is None:
+            return None
+        return {"listing_variant_id": lv.pk, "price": lv.price}  # the newest price, not the one queued
     if job.type in ("publish", "end_listing", "check_listing", "accept_order"):
         if job.type == "accept_order":
             return {"external_order_id": p["external_order_id"], "line_ids": p["line_ids"]}

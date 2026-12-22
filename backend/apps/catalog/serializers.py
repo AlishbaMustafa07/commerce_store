@@ -7,7 +7,7 @@ from .services import set_tags
 class VariantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Variant
-        fields = ["id", "product", "sku", "gtin", "options", "cost", "weight", "dimensions"]
+        fields = ["id", "product", "sku", "gtin", "options", "cost", "price", "weight", "dimensions"]
 
     def validate_product(self, product):
         if product.workspace_id != self.context["request"].workspace.id:

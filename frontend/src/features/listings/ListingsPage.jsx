@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
 import { Badge, ErrorText, Field, btn, btnDanger, btnGhost, input } from '../../shared/components/ui'
+import AiPanel from './AiPanel'
 
 const NAME = { ebay: 'eBay', amazon: 'Amazon', bestbuy: 'Best Buy' }
 const TONE = { draft: 'grey', awaiting_approval: 'blue', publishing: 'blue', in_review: 'blue', live: 'green', error: 'red', ended: 'grey' }
@@ -76,6 +77,7 @@ function ListingRow({ listing: l, canEdit, onEdit }) {
 }
 
 function ListingForm({ listing, onDone }) {
+  const { canEdit } = useAuth()
   const qc = useQueryClient()
   const c = listing?.content ?? {}
   const [account, setAccount] = useState(listing?.channel_account ?? '')
@@ -155,6 +157,14 @@ function ListingForm({ listing, onDone }) {
           </select>
         </Field>
       </div>
+      {canEdit && channel && productId && (
+        <AiPanel listing={listing} productId={productId} accountId={account} onUse={(p) => {
+          setTitle(p.title)
+          if (!bestbuy) setDescription(p.description)
+          if (amazon) { setBullets((p.bullets ?? []).join('\n')); setAttributes((a) => ({ ...a, ...(p.attributes ?? {}) })) }
+          if (ebay && p.attributes) setAspects((a) => ({ ...a, ...Object.fromEntries(Object.entries(p.attributes).map(([k, v]) => [k, [v]])) }))
+        }} />
+      )}
       <Field label={`Title (${title.length}/${ebay ? 80 : 200})`}>
         <input className={input} required maxLength={ebay ? 80 : 200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </Field>

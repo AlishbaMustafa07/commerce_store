@@ -1,6 +1,6 @@
 import csv
 
-BASE_COLUMNS = ["group", "sku", "title", "description", "brand", "gtin", "cost", "weight", "bullets", "tags", "images"]
+BASE_COLUMNS = ["group", "sku", "title", "description", "brand", "gtin", "cost", "price", "weight", "bullets", "tags", "images"]
 
 
 def safe(value):
@@ -27,6 +27,7 @@ def rows(products):
             yield writer.writerow([
                 p.pk, safe(v.sku if v else ""), safe(p.title), safe(p.description), safe(p.brand),
                 v.gtin if v else "", v.cost if v and v.cost is not None else "",
+                v.price if v and v.price is not None else "",
                 v.weight if v and v.weight is not None else "",
                 safe("|".join(p.bullets)), safe(tags), safe("|".join(p.images)),
                 *[safe(v.options.get(n, "")) if v else "" for n in option_names],
