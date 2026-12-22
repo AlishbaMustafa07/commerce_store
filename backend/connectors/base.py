@@ -1,0 +1,26 @@
+from abc import ABC, abstractmethod
+
+
+class BaseConnector(ABC):
+    """Every connector exposes the same interface."""
+    channel: str = ""
+
+    def __init__(self, account):
+        self.account = account
+
+    @abstractmethod
+    def connect(self, **params): ...
+    @abstractmethod
+    def disconnect(self): ...
+    @abstractmethod
+    def import_products(self): ...
+    @abstractmethod
+    def publish(self, listing): ...
+    @abstractmethod
+    def update_price(self, listing_variant, price): ...
+    @abstractmethod
+    def update_stock(self, listing_variant, quantity): ...
+    @abstractmethod
+    def import_orders(self, since=None): ...
+    @abstractmethod
+    def send_tracking(self, order, carrier, tracking): ...
