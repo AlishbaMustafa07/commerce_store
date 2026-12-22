@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from apps.catalog.models import Variant
@@ -20,5 +21,10 @@ class StockMovement(models.Model):
     variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="movements")
     change = models.IntegerField()
     reason = models.CharField(max_length=100)
-    source = models.CharField(max_length=50, blank=True)  # channel / user
+    source = models.CharField(max_length=50, blank=True)  # channel name, or "manual"
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    order = models.ForeignKey("orders.Order", null=True, blank=True, on_delete=models.SET_NULL, related_name="movements")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]

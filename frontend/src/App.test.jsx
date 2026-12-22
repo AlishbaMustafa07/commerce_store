@@ -1,4 +1,6 @@
 import { screen } from '@testing-library/react'
+import { vi } from 'vitest'
+import { api } from './shared/api/client'
 import App from './App'
 import { ownerAuth, renderWithApp } from './test-utils'
 
@@ -8,6 +10,7 @@ test('a signed-out visitor is sent to the sign-in page', () => {
 })
 
 test('a signed-in user sees the app with the workspace name', () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { results: [] } })
   renderWithApp(<App />)
   expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
   expect(screen.getByRole('option', { name: 'My workspace' })).toBeTruthy()

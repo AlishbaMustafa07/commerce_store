@@ -1,6 +1,10 @@
-from celery import shared_task
+import time
 
-from connectors import get_connector
+from celery import shared_task
+from django.utils import timezone
+
+from connectors import IMPLEMENTED, get_connector
+from connectors.http import ChannelAuthError, ChannelError, RateLimited
 
 MAX_RETRIES = 6
 
@@ -8,9 +12,11 @@ MAX_RETRIES = 6
 @shared_task(bind=True, max_retries=MAX_RETRIES + 1)
 def run_sync_job(self, job_id):
     from apps.channels.models import ConnectionStatus
+    from apps.notifications.services import notify
+    from . import handlers
     from .models import SyncJob
 
-    job = SyncJob.objects.select_related("channel_account").get(pk=job_id)
+    job = SyncJob.objects.select_related("channel_account__workspace").get(pk=job_id)
     if job.status in (SyncJob.Status.DONE, SyncJob.Status.SKIPPED, SyncJob.Status.FAILED):
         return  # repeated delivery
     account = job.channel_account
@@ -18,29 +24,68 @@ def run_sync_job(self, job_id):
         job.status = SyncJob.Status.SKIPPED
         job.save(update_fields=["status", "updated_at"])
         return
+    kwargs = handlers.prepare(job)
+    if kwargs is None:
+        job.status = SyncJob.Status.SKIPPED
+        job.save(update_fields=["status", "updated_at"])
+        return
     job.status = SyncJob.Status.RUNNING
     job.attempts += 1
     job.save(update_fields=["status", "attempts", "updated_at"])
     try:
-        getattr(get_connector(account.channel)(account), job.type)(**job.payload)
+        result = getattr(get_connector(account.channel)(account), job.type)(**kwargs)
+    except ChannelAuthError as exc:  # AC-5: the owner is told a reconnect is needed
+        account.status = ConnectionStatus.NEEDS_ATTENTION
+        account.last_error = str(exc)
+        account.save(update_fields=["status", "last_error"])
+        _give_up(job, str(exc), handlers, alert=False)  # the reconnect alert below is enough
+        notify(account.workspace, "reconnect_needed",
+               f"{account.name or account.channel} needs to be reconnected. {exc}", dedupe_key=f"reconnect:{account.pk}")
+        return
     except Exception as exc:  # noqa: BLE001
         job.last_error = f"{type(exc).__name__}: {exc}"[:2000]
-        if job.attempts > MAX_RETRIES:
-            job.status = SyncJob.Status.FAILED  # after the last retry the user gets an alert (notifications, later)
-            job.save(update_fields=["status", "last_error", "updated_at"])
+        message = str(exc)
+        if not getattr(exc, "retryable", True) or job.attempts > MAX_RETRIES:
+            account.last_error = message[:500]
+            account.save(update_fields=["last_error"])
+            _give_up(job, message, handlers)
             return
         job.status = SyncJob.Status.RETRYING
         job.save(update_fields=["status", "last_error", "updated_at"])
-        raise self.retry(exc=exc, countdown=min(30 * 2 ** (job.attempts - 1), 1800))  # increasing waits
+        wait = exc.retry_after if isinstance(exc, RateLimited) else min(30 * 2 ** (job.attempts - 1), 1800)
+        raise self.retry(exc=exc, countdown=wait)  # increasing waits
+    handlers.finish(job, result)
     job.status = SyncJob.Status.DONE
     job.last_error = ""
     job.save(update_fields=["status", "last_error", "updated_at"])
+    account.last_sync = timezone.now()
+    account.last_error = ""
+    if account.status == ConnectionStatus.NEEDS_ATTENTION:
+        account.status = ConnectionStatus.CONNECTED
+    account.save(update_fields=["last_sync", "last_error", "status"])
+
+
+def _give_up(job, message, handlers, alert=True):
+    from .models import SyncJob
+    job.status = SyncJob.Status.FAILED
+    job.last_error = job.last_error or message[:2000]
+    job.save(update_fields=["status", "last_error", "updated_at"])
+    handlers.failed(job, message, alert)
 
 
 @shared_task
-def check_orders(): ...
+def check_orders():
+    """Scheduled safety net next to webhooks: ask every connected store for new or changed orders."""
+    from apps.channels.models import ChannelAccount, ConnectionStatus
+    from .engine import enqueue
+
+    bucket = int(time.time() // 120)
+    for a in ChannelAccount.objects.filter(status=ConnectionStatus.CONNECTED, channel__in=IMPLEMENTED):
+        enqueue(a, "import_orders", f"orders:{a.pk}:{bucket}")
+
+
 @shared_task
-def renew_tokens(): ...
+def renew_tokens(): ...  # WooCommerce keys and Shopify offline tokens do not expire; eBay and Amazon will use this
 @shared_task
 def compare_stock(): ...
 @shared_task

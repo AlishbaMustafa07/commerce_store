@@ -22,9 +22,22 @@ class ChannelAccount(models.Model):
     channel = models.CharField(max_length=20, choices=Channel.choices)
     name = models.CharField(max_length=200, blank=True)
     country = models.CharField(max_length=2, default="US")
+    # Store address or shop domain, so the same store is never connected twice in one workspace.
+    external_key = models.CharField(max_length=255, blank=True)
     credentials_encrypted = models.BinaryField(blank=True, default=b"")  # never exposed in API or logs
+    settings = models.JSONField(default=dict, blank=True)  # buffer, max_shown, locations, cursors
     status = models.CharField(max_length=20, choices=ConnectionStatus.choices, default=ConnectionStatus.DISCONNECTED)
+    last_error = models.TextField(blank=True)
     last_sync = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "channel", "external_key"],
+                condition=~models.Q(external_key=""),
+                name="uniq_store_per_workspace",
+            )
+        ]
 
     def set_credentials(self, data: dict):
         from .crypto import encrypt

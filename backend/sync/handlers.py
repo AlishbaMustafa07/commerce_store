@@ -1,0 +1,77 @@
+"""What happens before a channel call (fresh arguments) and after it (saving what came back)."""
+import logging
+
+from django.utils import timezone
+
+log = logging.getLogger(__name__)
+
+
+def prepare(job):
+    """Returns the arguments for the connector call, or None when there is nothing left to do."""
+    from apps.listings.models import ListingVariant
+    from apps.stock.services import current_channel_quantity
+
+    p = dict(job.payload)
+    if job.type == "update_stock":
+        lv = ListingVariant.objects.select_related("listing__channel_account").filter(pk=p.get("listing_variant_id")).first()
+        if lv is None:
+            return None
+        # Read the count now, not when the job was queued, so the newest number is always the one sent.
+        return {"listing_variant_id": lv.pk, "quantity": current_channel_quantity(lv),
+                **({"idempotency_key": job.idempotency_key} if job.channel_account.channel == "shopify" else {})}
+    if job.type == "import_orders":
+        return {"since": p.get("since") or job.channel_account.settings.get("orders_cursor")}
+    if job.type == "import_products":
+        return {}
+    if job.type == "send_tracking":
+        return {k: p[k] for k in ("external_order_id", "carrier", "tracking")}
+    return p
+
+
+def finish(job, result):
+    account = job.channel_account
+    if job.type == "update_stock":
+        from apps.listings.models import ListingVariant
+        from apps.stock.services import current_channel_quantity
+        lv = ListingVariant.objects.select_related("listing__channel_account").get(pk=job.payload["listing_variant_id"])
+        ListingVariant.objects.filter(pk=lv.pk).update(quantity_sent=current_channel_quantity(lv))
+    elif job.type == "import_orders":
+        from apps.notifications.services import notify
+        from apps.orders.services import ingest_order
+        failed = 0
+        for order in result["orders"]:
+            try:
+                ingest_order(account, order)
+            except Exception:  # noqa: BLE001 - one bad order must not block the rest
+                failed += 1
+                log.exception("Could not import order %s from %s", order.get("external_id"), account.pk)
+        account.settings["orders_cursor"] = result["cursor"]
+        account.save(update_fields=["settings"])
+        if failed:
+            notify(account.workspace, "order_import_failed", f"{failed} order(s) from {account.name or account.channel} could not be imported.",
+                   dedupe_key=f"orders-failed:{account.pk}")
+    elif job.type == "import_products":
+        from apps.catalog.channel_import import import_channel_products
+        from apps.catalog.models import ImportJob
+        import_channel_products(account, result, ImportJob.objects.get(pk=job.payload["import_job_id"]))
+    elif job.type == "send_tracking":
+        from apps.orders.models import Order, OrderStatus, Shipment
+        shipment = Shipment.objects.get(pk=job.payload["shipment_id"])
+        shipment.sent_at = timezone.now()
+        shipment.save(update_fields=["sent_at"])
+        Order.objects.filter(pk=shipment.order_id, status__in=[OrderStatus.NEW, OrderStatus.ACCEPTED, OrderStatus.OVERSOLD]).update(status=OrderStatus.SHIPPED)
+
+
+def failed(job, message, alert=True):
+    """Called when a job has failed for good. alert=False when the user is already told another way."""
+    from apps.notifications.services import notify
+    if job.type == "import_products":
+        from apps.catalog.models import ImportJob
+        ImportJob.objects.filter(pk=job.payload.get("import_job_id")).update(status="failed", error=message, finished_at=timezone.now())
+    if not alert:
+        return
+    account = job.channel_account
+    names = {"update_stock": "A stock update", "update_price": "A price update", "send_tracking": "Sending tracking",
+             "import_orders": "Checking for new orders", "import_products": "Importing products"}
+    notify(account.workspace, "sync_failed", f"{names.get(job.type, 'A sync')} to {account.name or account.channel} failed: {message}",
+           dedupe_key=f"sync-failed:{account.pk}:{job.type}")

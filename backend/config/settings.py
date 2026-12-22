@@ -140,3 +140,14 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
 INVITE_DAYS = 7
+
+# Public address of this backend (channels call it back) and channel app credentials.
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
+SHOPIFY_API_KEY = os.environ.get("SHOPIFY_API_KEY", "")
+SHOPIFY_API_SECRET = os.environ.get("SHOPIFY_API_SECRET", "")
+SHOPIFY_API_VERSION = os.environ.get("SHOPIFY_API_VERSION", "2026-10")
+SHOPIFY_SCOPES = os.environ.get(
+    "SHOPIFY_SCOPES",
+    "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,"
+    "read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders",
+)

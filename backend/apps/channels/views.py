@@ -1,23 +1,191 @@
+import secrets
+from urllib.parse import urlencode
+
+from django.conf import settings
+from django.http import HttpResponseRedirect
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from apps.audit import services as audit
+from apps.catalog.models import ImportJob
 from apps.workspaces.mixins import WorkspaceScopedMixin
 from apps.workspaces.models import Role
+from apps.workspaces.permissions import WorkspaceRolePermission
+from connectors import IMPLEMENTED, get_connector
+from connectors.http import ChannelError, ChannelRequestError, assert_public_https_url
+from connectors.shopify.connector import valid_shop
+from connectors.woocommerce.connector import normalize_store_url
+from sync.engine import enqueue
 
 from .models import ChannelAccount, ConnectionStatus
-from .serializers import ChannelAccountSerializer
+from .serializers import ChannelAccountSerializer, ConfigureSerializer
+from .services import make_state, read_state
+
+MANAGE = {Role.OWNER, Role.ADMIN}
+FRONT = lambda path: f"{settings.FRONTEND_URL}{path}"  # noqa: E731
 
 
-class ChannelAccountViewSet(WorkspaceScopedMixin, viewsets.ModelViewSet):
-    queryset = ChannelAccount.objects.all()
+class ChannelAccountViewSet(WorkspaceScopedMixin, viewsets.ReadOnlyModelViewSet):
+    queryset = ChannelAccount.objects.all().order_by("id")
     serializer_class = ChannelAccountSerializer
-    write_roles = {Role.OWNER, Role.ADMIN}  # only Owner/Admin manage channels
+    write_roles = MANAGE  # only Owner/Admin manage channels
 
     @action(detail=True, methods=["post"])
     def disconnect(self, request, pk=None):
         """AC-6: stop syncing, leave live listings untouched."""
         acct = self.get_object()
         acct.status = ConnectionStatus.DISCONNECTED
-        acct.save(update_fields=["status"])
+        acct.credentials_encrypted = b""
+        acct.save(update_fields=["status", "credentials_encrypted"])
+        audit.log(request.user, request.workspace, "channel.disconnected", acct)
         return Response(self.get_serializer(acct).data)
+
+    @action(detail=True, methods=["patch"])
+    def configure(self, request, pk=None):
+        """ST-4 and Shopify locations: buffer, maximum shown quantity, which locations count."""
+        acct = self.get_object()
+        ser = ConfigureSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = dict(ser.validated_data)
+        if "name" in d:
+            acct.name = d.pop("name")
+        acct.settings.update(d)
+        acct.save(update_fields=["name", "settings"])
+        return Response(self.get_serializer(acct).data)
+
+    def _live(self, acct):
+        if acct.status != ConnectionStatus.CONNECTED:
+            raise ValidationError("Reconnect this channel first.")
+        if acct.channel not in IMPLEMENTED:
+            raise ValidationError("This channel is not available yet.")
+
+    @action(detail=True, methods=["post"], url_path="import-products")
+    def import_products(self, request, pk=None):
+        """PR-1: bring the channel's products into the catalog. Returns a job ID."""
+        acct = self.get_object()
+        self._live(acct)
+        job = ImportJob.objects.create(workspace=request.workspace, created_by=request.user, kind="channel_import")
+        enqueue(acct, "import_products", f"import:{job.pk}", {"import_job_id": job.pk})
+        job.refresh_from_db()
+        return Response({"job_id": job.pk, "status": job.status}, status=202)
+
+    @action(detail=True, methods=["post"], url_path="sync-orders")
+    def sync_orders(self, request, pk=None):
+        acct = self.get_object()
+        self._live(acct)
+        enqueue(acct, "import_orders", f"orders-manual:{acct.pk}:{secrets.token_hex(4)}")
+        return Response(status=202)
+
+    @action(detail=True, methods=["get"])
+    def locations(self, request, pk=None):
+        acct = self.get_object()
+        if acct.channel != "shopify":
+            raise ValidationError("Only Shopify has locations.")
+        self._live(acct)
+        try:
+            return Response(get_connector("shopify")(acct).list_locations())
+        except ChannelError as exc:
+            raise ValidationError(str(exc))
+
+
+class ConnectView(APIView):
+    """Start connecting a channel. Returns the address the seller approves access at."""
+    permission_classes = [WorkspaceRolePermission]
+    write_roles = MANAGE
+
+    def post(self, request, channel):
+        ws = request.workspace
+        if channel == "woocommerce":
+            try:
+                url = normalize_store_url(request.data.get("store_url"))
+                assert_public_https_url(url)
+            except ChannelRequestError as exc:
+                raise ValidationError({"store_url": str(exc)})
+            key = url.split("://", 1)[1]
+            account, _ = ChannelAccount.objects.get_or_create(
+                workspace=ws, channel="woocommerce", external_key=key, defaults={"name": key})
+            account.settings["store_url"] = url
+            account.save(update_fields=["settings"])
+            state = make_state(account)
+            auth_url = get_connector("woocommerce")(account).connect(
+                store_url=url, state=state, return_url=FRONT("/channels?connected=woocommerce"),
+                callback_url=f"{settings.BACKEND_URL}/api/v1/channels/woocommerce/callback/")
+        elif channel == "shopify":
+            shop = (request.data.get("shop") or "").strip().lower().removeprefix("https://").rstrip("/")
+            if not valid_shop(shop):
+                raise ValidationError({"shop": "Enter the shop address, like my-shop.myshopify.com."})
+            if not settings.SHOPIFY_API_KEY or not settings.SHOPIFY_API_SECRET:
+                raise ValidationError("Shopify is not set up on this server yet.")
+            account, _ = ChannelAccount.objects.get_or_create(
+                workspace=ws, channel="shopify", external_key=shop, defaults={"name": shop})
+            state = make_state(account)
+            auth_url = get_connector("shopify")(account).connect(
+                shop=shop, state=state, redirect_uri=f"{settings.BACKEND_URL}/api/v1/channels/shopify/callback/")
+        else:
+            raise ValidationError("This channel is not available yet.")
+        audit.log(request.user, ws, "channel.connect_started", account)
+        return Response({"account": account.pk, "authorize_url": auth_url})
+
+
+class WooCommerceCallback(APIView):
+    """The store posts the new API keys here after the seller approves. Public, but needs our signed state."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        data = request.data
+        account = read_state(str(data.get("user_id", "")))
+        if not account or account.channel != "woocommerce" or data.get("key_permissions") != "read_write":
+            return Response(status=400)
+        connector = get_connector("woocommerce")(account)
+        connector.finish_connect(account.settings["store_url"], data["consumer_key"], data["consumer_secret"], secrets.token_urlsafe(32))
+        account.status = ConnectionStatus.CONNECTED
+        account.last_error = ""
+        account.save(update_fields=["credentials_encrypted", "status", "last_error", "settings"])
+        try:
+            connector.register_webhooks(f"{settings.BACKEND_URL}/api/v1/webhooks/woocommerce/{account.pk}/")
+        except ChannelError as exc:  # scheduled checks still work
+            account.last_error = f"Fast updates are off: {exc}"
+            account.save(update_fields=["last_error"])
+        return Response(status=200)
+
+
+class ShopifyCallback(APIView):
+    """Shopify sends the seller's browser here after they install the app."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from connectors.shopify.connector import Connector
+        import hashlib
+        import hmac
+
+        params = request.query_params.dict()
+        message = "&".join(f"{k}={v}" for k, v in sorted(params.items()) if k != "hmac")
+        good = hmac.new(settings.SHOPIFY_API_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
+        fail = lambda why: HttpResponseRedirect(FRONT("/channels?" + urlencode({"error": why})))  # noqa: E731
+        if not settings.SHOPIFY_API_SECRET or not hmac.compare_digest(good, params.get("hmac", "")):
+            return fail("Shopify's request could not be verified.")
+        account = read_state(params.get("state", ""))
+        if not account or account.channel != "shopify" or account.external_key != params.get("shop"):
+            return fail("This connection link expired. Please start again.")
+        connector = Connector(account)
+        try:
+            connector.finish_connect(account.external_key, params.get("code", ""))
+            account.status = ConnectionStatus.CONNECTED
+            account.last_error = ""
+            account.save(update_fields=["credentials_encrypted", "status", "last_error", "settings"])
+            locations = connector.list_locations()
+            account.settings.setdefault("locations", [loc["id"] for loc in locations])
+            account.settings.setdefault("write_location", locations[0]["id"] if locations else "")
+            account.save(update_fields=["settings"])
+            connector.register_webhooks(f"{settings.BACKEND_URL}/api/v1/webhooks/shopify/{account.pk}/")
+        except ChannelError as exc:
+            account.last_error = str(exc)[:500]
+            account.save(update_fields=["last_error", "settings"])
+            return fail(str(exc))
+        return HttpResponseRedirect(FRONT("/channels?connected=shopify"))
