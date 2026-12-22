@@ -1,21 +1,40 @@
 from celery import shared_task
-from django.db import transaction
 
 from connectors import get_connector
 
-
-@shared_task(bind=True, autoretry_for=(Exception,), retry_backoff=True, retry_backoff_max=900, max_retries=6)
-def update_stock_task(self, account_id: int, listing_variant_id: int, quantity: int):
-    """High-priority queue. Retries with increasing waits."""
-    from apps.channels.models import ChannelAccount
-
-    account = ChannelAccount.objects.get(pk=account_id)
-    get_connector(account.channel)(account).update_stock(listing_variant_id, quantity)
+MAX_RETRIES = 6
 
 
-def enqueue_stock_update(account_id, listing_variant_id, quantity):
-    # Jobs start only after the transaction commits.
-    transaction.on_commit(lambda: update_stock_task.delay(account_id, listing_variant_id, quantity))
+@shared_task(bind=True, max_retries=MAX_RETRIES + 1)
+def run_sync_job(self, job_id):
+    from apps.channels.models import ConnectionStatus
+    from .models import SyncJob
+
+    job = SyncJob.objects.select_related("channel_account").get(pk=job_id)
+    if job.status in (SyncJob.Status.DONE, SyncJob.Status.SKIPPED, SyncJob.Status.FAILED):
+        return  # repeated delivery
+    account = job.channel_account
+    if account.status == ConnectionStatus.DISCONNECTED:  # AC-6: a disconnected channel stops syncing
+        job.status = SyncJob.Status.SKIPPED
+        job.save(update_fields=["status", "updated_at"])
+        return
+    job.status = SyncJob.Status.RUNNING
+    job.attempts += 1
+    job.save(update_fields=["status", "attempts", "updated_at"])
+    try:
+        getattr(get_connector(account.channel)(account), job.type)(**job.payload)
+    except Exception as exc:  # noqa: BLE001
+        job.last_error = f"{type(exc).__name__}: {exc}"[:2000]
+        if job.attempts > MAX_RETRIES:
+            job.status = SyncJob.Status.FAILED  # after the last retry the user gets an alert (notifications, later)
+            job.save(update_fields=["status", "last_error", "updated_at"])
+            return
+        job.status = SyncJob.Status.RETRYING
+        job.save(update_fields=["status", "last_error", "updated_at"])
+        raise self.retry(exc=exc, countdown=min(30 * 2 ** (job.attempts - 1), 1800))  # increasing waits
+    job.status = SyncJob.Status.DONE
+    job.last_error = ""
+    job.save(update_fields=["status", "last_error", "updated_at"])
 
 
 @shared_task

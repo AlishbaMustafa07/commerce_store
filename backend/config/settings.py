@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-key-change-me")
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-key-change-me-0123456789abcdef")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
@@ -109,6 +109,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_THROTTLE_RATES": {"auth": "30/min"},
 }
 SIMPLE_JWT = {"ACCESS_TOKEN_LIFETIME": timedelta(minutes=30), "REFRESH_TOKEN_LIFETIME": timedelta(days=7)}
 SPECTACULAR_SETTINGS = {"TITLE": "Multichannel Listing Platform API", "VERSION": "1.0.0"}
@@ -121,7 +122,6 @@ CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_DEFAULT_QUEUE = "content"
-CELERY_TASK_ROUTES = {"sync.tasks.update_stock_task": {"queue": "stock"}}
 CELERY_BEAT_SCHEDULE = {
     "check-orders": {"task": "sync.tasks.check_orders", "schedule": 120.0},
     "renew-tokens": {"task": "sync.tasks.renew_tokens", "schedule": 3600.0},
@@ -130,3 +130,13 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 CREDENTIALS_KEY = os.environ.get("CREDENTIALS_KEY", "")
+
+# Run Celery tasks inline when no worker/Redis is available (local dev, tests).
+CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_EAGER", "1" if DEBUG else "0") == "1"
+
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@example.com")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+MAX_IMPORT_BYTES = 10 * 1024 * 1024
+INVITE_DAYS = 7
