@@ -42,7 +42,7 @@ test('a live listing can be ended after confirming; viewers get no buttons', asy
   renderWithApp(<ListingsPage />, { auth: { ...ownerAuth, canEdit: false, role: 'viewer' } })
   await screen.findByText('Blue mug')
   expect(screen.queryByRole('button', { name: 'End listing' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'New eBay listing' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'New listing' })).toBeNull()
 })
 
 test('creating a listing sends the chosen category, specifics and prices', async () => {
@@ -57,9 +57,9 @@ test('creating a listing sends the chosen category, specifics and prices', async
   })
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
   renderWithApp(<ListingsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'New eBay listing' }))
-  await screen.findByRole('option', { name: 'seller1' })
-  fireEvent.change(screen.getByLabelText('eBay account'), { target: { value: '2' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'New listing' }))
+  await screen.findByRole('option', { name: 'eBay · seller1' })
+  fireEvent.change(screen.getByLabelText('Channel account'), { target: { value: '2' } })
   await screen.findByRole('option', { name: 'Blue mug' })
   fireEvent.change(screen.getByLabelText('Product'), { target: { value: '5' } })
   fireEvent.change(screen.getByLabelText('eBay category'), { target: { value: 'mug' } })
@@ -72,5 +72,39 @@ test('creating a listing sends the chosen category, specifics and prices', async
     product: 5, channel_account: 2,
     content: { title: 'Blue mug', description: 'Nice', category_id: '20625', condition: 'NEW', aspects: { Brand: ['Acme'] } },
     variants: [{ variant: 9, price: '12.50' }],
+  })
+})
+
+test('an Amazon listing asks for the product type and the details Amazon requires', async () => {
+  const product = { id: 5, title: 'Blue mug', description: 'Nice', brand: 'Acme', variants: [{ id: 9, sku: 'A1', options: {} }] }
+  vi.spyOn(api, 'get').mockImplementation((url) => {
+    if (url === '/listings/') return Promise.resolve({ data: { results: [] } })
+    if (url === '/channels/') return Promise.resolve({ data: { results: [{ id: 4, channel: 'amazon', status: 'connected', name: 'Amazon US', external_key: 'US:A1' }] } })
+    if (url === '/products/') return Promise.resolve({ data: { results: [product] } })
+    if (url.endsWith('/amazon-product-types/')) return Promise.resolve({ data: [{ name: 'MUG', display_name: 'Mug' }] })
+    if (url.endsWith('/amazon-attributes/')) return Promise.resolve({ data: [
+      { name: 'item_name', title: 'Item Name', required: true, managed: true },
+      { name: 'color', title: 'Colour', required: true, managed: false }] })
+    return Promise.reject(new Error(url))
+  })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+  renderWithApp(<ListingsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New listing' }))
+  await screen.findByRole('option', { name: 'Amazon · Amazon US' })
+  fireEvent.change(screen.getByLabelText('Channel account'), { target: { value: '4' } })
+  await screen.findByRole('option', { name: 'Blue mug' })
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '5' } })
+  fireEvent.change(screen.getByLabelText('Amazon product type'), { target: { value: 'mug' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Mug' }))
+  fireEvent.change(await screen.findByLabelText('Colour'), { target: { value: 'Blue' } })
+  expect(screen.queryByLabelText('Item Name')).toBeNull() // filled in by the platform, not asked
+  fireEvent.change(screen.getByLabelText('Bullet points (one per line, up to 5)'), { target: { value: 'Holds coffee\n\nDishwasher safe' } })
+  fireEvent.change(screen.getByLabelText('Price A1'), { target: { value: '9.50' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(post).toHaveBeenCalled())
+  expect(post).toHaveBeenCalledWith('/listings/', {
+    product: 5, channel_account: 4,
+    content: { title: 'Blue mug', description: 'Nice', product_type: 'MUG', brand: 'Acme', bullets: ['Holds coffee', 'Dishwasher safe'], attributes: { color: 'Blue' } },
+    variants: [{ variant: 9, price: '9.50' }],
   })
 })

@@ -39,3 +39,37 @@ def ebay_problems(listing) -> list:
         if Listing.objects.filter(channel_account=listing.channel_account, external_id=ext).exclude(pk=listing.pk).exists():
             out.append("This item is already linked to another listing on this eBay account.")
     return out
+
+
+def amazon_problems(listing) -> list:
+    c = listing.content or {}
+    out = []
+    title = (c.get("title") or "").strip()
+    if not title:
+        out.append("The title is empty.")
+    elif len(title) > 200:
+        out.append(f"The title is {len(title)} characters; Amazon allows 200 in most categories.")
+    if not c.get("product_type"):
+        out.append("Choose an Amazon product type.")
+    if not (c.get("brand") or listing.product.brand):
+        out.append("Add the brand.")
+    if not [i for i in (c.get("images") or listing.product.images or []) if i]:
+        out.append("Add at least one image (a public https address).")
+    lvs = list(listing.variants.select_related("variant"))
+    if not lvs:
+        out.append("Choose which variants to sell on Amazon.")
+    for lv in lvs:
+        sku = lv.channel_sku or lv.variant.sku
+        if len(sku) > 40:
+            out.append(f"{sku}: Amazon SKUs can be at most 40 characters.")
+        if not (lv.price or listing.price) or (lv.price or listing.price) <= 0:
+            out.append(f"{sku}: set a price above zero.")
+    if lvs:
+        ext = f"sku:{lvs[0].channel_sku or lvs[0].variant.sku}" if len(lvs) == 1 else f"amz{listing.pk}a{listing.channel_account_id}"
+        if Listing.objects.filter(channel_account=listing.channel_account, external_id=ext).exclude(pk=listing.pk).exists():
+            out.append("This item is already linked to another listing on this Amazon account.")
+    return out
+
+
+def local_problems(listing) -> list:
+    return (amazon_problems if listing.channel_account.channel == "amazon" else ebay_problems)(listing)

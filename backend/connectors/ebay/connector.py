@@ -233,6 +233,17 @@ class Connector(BaseConnector):
             cache.set(key, out, 86400)
         return out
 
+    def remote_problems(self, listing):
+        c = listing.content
+        try:
+            required = [a["name"] for a in self.category_aspects(c["category_id"]) if a["required"]]
+        except ChannelError as exc:
+            return [f"Could not check item specifics: {exc}"]
+        have = {k for k, v in (c.get("aspects") or {}).items() if any(str(x).strip() for x in (v if isinstance(v, list) else [v]))}
+        option_map = c.get("option_aspects") or {}
+        have |= {option_map.get(n, n) for lv in listing.variants.select_related("variant") for n in (lv.variant.options or {})}
+        return [f"Item specific required: {n}" for n in required if n not in have]
+
     # ---- products: import from the seller's eBay inventory ----
     def _pages(self, path, field, params=None):
         offset = 0

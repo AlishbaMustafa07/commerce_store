@@ -21,6 +21,8 @@ def _test_settings(settings, monkeypatch):
     settings.SHOPIFY_API_VERSION = "2026-10"
     settings.EBAY_CLIENT_ID, settings.EBAY_CLIENT_SECRET, settings.EBAY_RUNAME = "ebay-id", "ebay-secret", "Test-RuName"
     settings.EBAY_ENV = "production"
+    settings.AMAZON_APP_ID, settings.AMAZON_CLIENT_ID, settings.AMAZON_CLIENT_SECRET = "amzn1.sellerapps.app.test", "amz-id", "amz-secret"
+    settings.AMAZON_ENV, settings.AMAZON_APP_BETA = "production", False
     settings.EBAY_VERIFICATION_TOKEN = "v" * 40
     monkeypatch.setattr("django.db.transaction.on_commit", lambda func, using=None, robust=False: func())
     # No real DNS lookups in tests (the check itself is tested directly in connectors/tests.py).
@@ -74,6 +76,7 @@ def make_account(db):
         creds = {
             "woocommerce": {"store_url": "https://shop.example.com", "consumer_key": "ck", "consumer_secret": "cs", "webhook_secret": "whsec"},
             "shopify": {"shop": "demo.myshopify.com", "access_token": "tok", "scope": ""},
+            "amazon": {"refresh_token": "Atzr|rt", "access_token": "amz-at", "expires_at": 4102444800, "selling_partner_id": "A1SELLER"},
             "ebay": {"access_token": "at", "refresh_token": "rt", "expires_at": 4102444800, "refresh_expires_at": 4102444800},
         }[channel]
         a = ChannelAccount.objects.create(

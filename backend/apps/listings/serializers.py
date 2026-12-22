@@ -6,7 +6,8 @@ from apps.channels.models import ChannelAccount
 
 from .models import Listing, ListingVariant
 
-CONTENT_KEYS = {"title", "description", "category_id", "condition", "aspects", "images", "option_aspects"}
+CONTENT_KEYS = {"title", "description", "category_id", "condition", "aspects", "images", "option_aspects",
+                "product_type", "brand", "bullets", "attributes", "option_attributes"}
 
 
 class ListingVariantSerializer(serializers.ModelSerializer):
@@ -34,9 +35,12 @@ class ListingSerializer(serializers.ModelSerializer):
         extra = set(value) - CONTENT_KEYS
         if extra:  # group_key and the eBay listing ID are ours to set, not the browser's
             raise serializers.ValidationError(f"Unknown fields: {', '.join(sorted(extra))}.")
-        aspects = value.get("aspects", {})
-        if not isinstance(aspects, dict) or not all(isinstance(k, str) for k in aspects):
-            raise serializers.ValidationError("Item specifics must be a name → values object.")
+        for key in ("aspects", "attributes", "option_aspects", "option_attributes"):
+            v = value.get(key, {})
+            if not isinstance(v, dict) or not all(isinstance(k, str) and len(k) < 100 for k in v):
+                raise serializers.ValidationError(f"{key} must be a name → value object.")
+        if not isinstance(value.get("bullets", []), list) or not all(isinstance(b, str) for b in value.get("bullets", [])):
+            raise serializers.ValidationError("Bullet points must be a list of text.")
         return value
 
     def validate(self, attrs):
@@ -49,8 +53,8 @@ class ListingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"channel_account": "Channel not in this workspace."})
         if self.instance and (product != self.instance.product or account != self.instance.channel_account):
             raise serializers.ValidationError("A listing cannot move to another product or channel.")
-        if account.channel != "ebay":
-            raise serializers.ValidationError({"channel_account": "Creating listings is available for eBay so far."})
+        if account.channel not in ("ebay", "amazon"):
+            raise serializers.ValidationError({"channel_account": "Creating listings is available for eBay and Amazon so far."})
         for item in attrs.get("variants", []):
             if item["variant"].product_id != product.id or item["variant"].workspace_id != ws.id:
                 raise serializers.ValidationError({"variants": "A variant does not belong to this product."})

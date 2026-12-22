@@ -14,7 +14,7 @@ from sync.engine import enqueue
 
 from .models import Listing, ListingStatus
 from .serializers import ListingSerializer
-from .validation import ebay_problems
+from .validation import local_problems
 
 
 class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin,
@@ -48,17 +48,12 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
     def validate(self, request, pk=None):
         """Every problem at once, before anything is sent (LI-6)."""
         listing = self.get_object()
-        problems = ebay_problems(listing)
+        problems = local_problems(listing)
         if not problems:
             try:
-                c = listing.content
-                required = [a["name"] for a in get_connector("ebay")(listing.channel_account).category_aspects(c["category_id"]) if a["required"]]
-                have = {k for k, v in (c.get("aspects") or {}).items() if any(str(x).strip() for x in (v if isinstance(v, list) else [v]))}
-                option_map = c.get("option_aspects") or {}
-                have |= {option_map.get(n, n) for lv in listing.variants.select_related("variant") for n in (lv.variant.options or {})}
-                problems = [f"Item specific required: {n}" for n in required if n not in have]
+                problems = get_connector(listing.channel_account.channel)(listing.channel_account).remote_problems(listing)
             except ChannelError as exc:
-                problems = [f"Could not check item specifics: {exc}"]
+                problems = [f"Could not check with the channel: {exc}"]
         return Response({"ok": not problems, "problems": problems})
 
     @action(detail=True, methods=["post"])
@@ -68,7 +63,7 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
         self._ready_account(listing)
         if listing.status in (ListingStatus.PUBLISHING, ListingStatus.LIVE):
             raise ValidationError("This listing is already live or being published.")
-        problems = ebay_problems(listing)
+        problems = local_problems(listing)
         if problems:
             raise ValidationError({"problems": problems})
         listing.status, listing.errors = ListingStatus.PUBLISHING, []

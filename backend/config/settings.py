@@ -159,3 +159,12 @@ EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "")
 EBAY_RUNAME = os.environ.get("EBAY_RUNAME", "")
 EBAY_ENV = os.environ.get("EBAY_ENV", "production")  # or "sandbox"
 EBAY_VERIFICATION_TOKEN = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
+
+# Amazon SP-API. APP_ID looks like amzn1.sellerapps.app.xxxx; the app's redirect URI must be
+# {BACKEND_URL}/api/v1/channels/amazon/callback/ and its login URI {FRONTEND_URL}/amazon/login.
+AMAZON_APP_ID = os.environ.get("AMAZON_APP_ID", "")
+AMAZON_CLIENT_ID = os.environ.get("AMAZON_CLIENT_ID", "")
+AMAZON_CLIENT_SECRET = os.environ.get("AMAZON_CLIENT_SECRET", "")
+AMAZON_ENV = os.environ.get("AMAZON_ENV", "production")  # or "sandbox"
+AMAZON_APP_BETA = os.environ.get("AMAZON_APP_BETA", "0") == "1"  # 1 while the app is still in Draft
+CELERY_BEAT_SCHEDULE["check-amazon-listings"] = {"task": "sync.tasks.check_amazon_listings", "schedule": 300.0}

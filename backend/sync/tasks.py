@@ -113,6 +113,19 @@ def renew_tokens():
         except ChannelError:
             continue  # eBay is busy; the next run tries again
 @shared_task
+def check_amazon_listings():
+    """Amazon reviews new listings after accepting them. Ask every few minutes whether they are buyable yet."""
+    from apps.channels.models import ConnectionStatus
+    from apps.listings.models import Listing, ListingStatus
+    from .engine import enqueue
+
+    bucket = int(time.time() // 300)
+    for listing in Listing.objects.filter(status=ListingStatus.IN_REVIEW, channel_account__channel="amazon",
+                                          channel_account__status=ConnectionStatus.CONNECTED).select_related("channel_account"):
+        enqueue(listing.channel_account, "check_listing", f"check:{listing.pk}:{bucket}", {"listing_id": listing.pk})
+
+
+@shared_task
 def compare_stock(): ...
 @shared_task
 def publish_scheduled(): ...

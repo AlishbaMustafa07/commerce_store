@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.catalog.views import JobViewSet, ProductViewSet, VariantViewSet
-from apps.channels.views import (ChannelAccountViewSet, ConnectView, EbayCallback, ShopifyCallback,
+from apps.channels.views import (AmazonCallback, ChannelAccountViewSet, ConnectView, EbayCallback, ShopifyCallback,
                                  WooCommerceCallback)
 from apps.listings.views import ListingViewSet
 from apps.notifications.views import NotificationViewSet
@@ -28,6 +28,7 @@ urlpatterns = [
     path("", include("apps.accounts.urls")),
     path("channels/woocommerce/callback/", WooCommerceCallback.as_view()),
     path("channels/shopify/callback/", ShopifyCallback.as_view()),
+    path("channels/amazon/callback/", AmazonCallback.as_view()),
     path("channels/ebay/callback/", EbayCallback.as_view()),
     path("channels/<str:channel>/connect/", ConnectView.as_view()),
     path("webhooks/woocommerce/<int:account_id>/", WooCommerceWebhook.as_view()),

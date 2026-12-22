@@ -93,3 +93,16 @@ test('connecting eBay sends the chosen site, and the settings panel saves policy
   await waitFor(() => expect(patch).toHaveBeenCalledWith('/channels/3/configure/', {
     fulfillment_policy_id: 'F1', payment_policy_id: 'P1', return_policy_id: 'R1', merchant_location_key: 'loc1' }))
 })
+
+test('connecting Amazon sends the chosen site and remembers it for the login step', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { results: [] } })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { authorize_url: 'https://sellercentral.amazon.co.uk/apps/authorize/consent?x=1' } })
+  const go = vi.spyOn(nav, 'redirect').mockImplementation(() => {})
+  renderWithApp(<ChannelsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Amazon' }))
+  fireEvent.change(screen.getByLabelText('Amazon site'), { target: { value: 'UK' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Connect Amazon' }))
+  await waitFor(() => expect(go).toHaveBeenCalledWith('https://sellercentral.amazon.co.uk/apps/authorize/consent?x=1'))
+  expect(post).toHaveBeenCalledWith('/channels/amazon/connect/', { marketplace: 'UK' })
+  expect(localStorage.getItem('amazon_marketplace')).toBe('UK')
+})

@@ -65,7 +65,7 @@ def test_connect_validation_and_roles(auth_client):
     c, ws = auth_client()
     assert c.post("/api/v1/channels/woocommerce/connect/", {"store_url": "http://shop.example.com"}, format="json").status_code == 400
     assert c.post("/api/v1/channels/shopify/connect/", {"shop": "evil.com"}, format="json").status_code == 400
-    assert c.post("/api/v1/channels/amazon/connect/", {}, format="json").status_code == 400
+    assert c.post("/api/v1/channels/bestbuy/connect/", {}, format="json").status_code == 400
     mgr, _ = auth_client("m@example.com", role="manager", workspace=ws)
     assert mgr.post("/api/v1/channels/woocommerce/connect/", {"store_url": "shop.example.com"}, format="json").status_code == 403
     # the same store twice is one account
@@ -195,7 +195,7 @@ def test_manual_order_sync_and_scheduled_check(auth_client, make_account, fake):
     other.status = ConnectionStatus.DISCONNECTED
     other.save()
     ebay = make_account(ws, "woocommerce")  # stands in for a channel without a connector
-    ebay.channel = "amazon"  # a channel with no connector yet must be left out
+    ebay.channel = "bestbuy"  # a channel with no connector yet must be left out
     ebay.save()
     assert c.post(f"/api/v1/channels/{a.pk}/sync-orders/").status_code == 202
     check_orders()

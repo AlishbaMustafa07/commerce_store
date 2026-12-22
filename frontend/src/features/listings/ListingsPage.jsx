@@ -20,7 +20,7 @@ export default function ListingsPage() {
     <section className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Listing editor</h1>
-        {canEdit && <button className={btn} onClick={() => { setEditing(null); setCreating(true) }}>New eBay listing</button>}
+        {canEdit && <button className={btn} onClick={() => { setEditing(null); setCreating(true) }}>New listing</button>}
       </div>
       {(creating || editing) && (
         <ListingForm key={editing?.id ?? 'new'} listing={editing} onDone={() => { setCreating(false); setEditing(null) }} />
@@ -54,7 +54,7 @@ function ListingRow({ listing: l, canEdit, onEdit }) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold">{l.content?.title || `Listing ${l.id}`}</h3>
-          <p className="text-sm text-slate-500">eBay · {l.variants.length} variant{l.variants.length === 1 ? '' : 's'}{l.content?.ebay_listing_id ? ` · eBay item ${l.content.ebay_listing_id}` : ''}</p>
+          <p className="text-sm text-slate-500">{l.channel === 'amazon' ? 'Amazon' : 'eBay'} · {l.variants.length} variant{l.variants.length === 1 ? '' : 's'}{l.content?.ebay_listing_id ? ` · eBay item ${l.content.ebay_listing_id}` : ''}{l.status === 'in_review' ? ' · Amazon is checking this item; it can take a few minutes' : ''}</p>
         </div>
         <Badge tone={TONE[l.status]}>{LABEL[l.status]}</Badge>
       </div>
@@ -67,7 +67,7 @@ function ListingRow({ listing: l, canEdit, onEdit }) {
           {l.status !== 'publishing' && <button className={btnGhost} onClick={onEdit}>Edit</button>}
           {!live && l.status !== 'publishing' && <button className={btnGhost} onClick={() => validate.mutate()}>Check</button>}
           {!live && l.status !== 'publishing' && <button className={btn} onClick={() => publish.mutate()}>{l.status === 'ended' ? 'Relist' : 'Publish'}</button>}
-          {live && <button className={btnDanger} onClick={() => window.confirm('End this listing on eBay?') && end.mutate()}>End listing</button>}
+          {live && <button className={btnDanger} onClick={() => window.confirm('End this listing? The offer is removed from the channel.') && end.mutate()}>End listing</button>}
         </div>
       )}
     </div>
@@ -83,34 +83,47 @@ function ListingForm({ listing, onDone }) {
   const [description, setDescription] = useState(c.description ?? '')
   const [categoryId, setCategoryId] = useState(c.category_id ?? '')
   const [aspects, setAspects] = useState(c.aspects ?? {})
+  const [productType, setProductType] = useState(c.product_type ?? '')
+  const [brand, setBrand] = useState(c.brand ?? '')
+  const [bullets, setBullets] = useState((c.bullets ?? []).join('\n'))
+  const [attributes, setAttributes] = useState(c.attributes ?? {})
   const [prices, setPrices] = useState(Object.fromEntries((listing?.variants ?? []).map((v) => [v.variant, v.price ?? ''])))
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
 
   const accounts = useQuery({
-    queryKey: ['channels-ebay'],
-    queryFn: () => api.get('/channels/').then((r) => r.data.results.filter((x) => x.channel === 'ebay' && x.status === 'connected')),
+    queryKey: ['channels-sell'],
+    queryFn: () => api.get('/channels/').then((r) => r.data.results.filter((x) => ['ebay', 'amazon'].includes(x.channel) && x.status === 'connected')),
   })
+  const channel = (accounts.data ?? []).find((a) => a.id === Number(account))?.channel ?? listing?.channel
+  const ebay = channel === 'ebay'
+  const amazon = channel === 'amazon'
   const products = useQuery({ queryKey: ['products-pick'], queryFn: () => api.get('/products/', { params: { page_size: 100 } }).then((r) => r.data.results) })
   const product = (products.data ?? []).find((p) => p.id === Number(productId))
   const suggestions = useQuery({
-    queryKey: ['ebay-categories', account, q], enabled: Boolean(account) && q.length >= 2,
-    queryFn: () => api.get(`/channels/${account}/ebay-categories/`, { params: { q } }).then((r) => r.data),
+    queryKey: ['channel-search', account, channel, q], enabled: Boolean(account) && q.length >= 2 && Boolean(channel),
+    queryFn: () => api.get(`/channels/${account}/${ebay ? 'ebay-categories' : 'amazon-product-types'}/`, { params: { q } }).then((r) => r.data),
   })
   const specifics = useQuery({
-    queryKey: ['ebay-aspects', account, categoryId], enabled: Boolean(account && categoryId),
+    queryKey: ['ebay-aspects', account, categoryId], enabled: Boolean(account && categoryId) && ebay,
     queryFn: () => api.get(`/channels/${account}/ebay-aspects/`, { params: { category_id: categoryId } }).then((r) => r.data),
+  })
+  const required = useQuery({
+    queryKey: ['amazon-attributes', account, productType], enabled: Boolean(account && productType) && amazon,
+    queryFn: () => api.get(`/channels/${account}/amazon-attributes/`, { params: { product_type: productType } }).then((r) => r.data),
   })
   const pick = (p) => {
     setProductId(p)
     const found = (products.data ?? []).find((x) => x.id === Number(p))
-    if (found && !listing) { setTitle(found.title.slice(0, 80)); setDescription(found.description || '') }
+    if (found && !listing) { setTitle(found.title.slice(0, ebay ? 80 : 200)); setDescription(found.description || ''); setBrand(found.brand || '') }
   }
   const save = useMutation({
     mutationFn: () => {
+      const content = ebay
+        ? { title, description, category_id: categoryId, condition: 'NEW', aspects }
+        : { title, description, product_type: productType, brand, bullets: bullets.split('\n').map((b) => b.trim()).filter(Boolean), attributes }
       const body = {
-        product: Number(productId), channel_account: Number(account),
-        content: { title, description, category_id: categoryId, condition: 'NEW', aspects },
+        product: Number(productId), channel_account: Number(account), content,
         variants: product.variants.filter((v) => prices[v.id] !== undefined && prices[v.id] !== '').map((v) => ({ variant: v.id, price: prices[v.id] })),
       }
       return listing ? api.patch(`/listings/${listing.id}/`, body) : api.post('/listings/', body)
@@ -122,12 +135,12 @@ function ListingForm({ listing, onDone }) {
 
   return (
     <form className="space-y-3 rounded border border-slate-200 bg-white p-4" onSubmit={(e) => { e.preventDefault(); setError(''); save.mutate() }}>
-      <h2 className="font-semibold">{listing ? 'Edit eBay listing' : 'New eBay listing'}</h2>
+      <h2 className="font-semibold">{listing ? 'Edit listing' : 'New listing'}</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="eBay account">
+        <Field label="Channel account">
           <select className={input} required disabled={Boolean(listing)} value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="">Choose…</option>
-            {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name || a.external_key}</option>)}
+            {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.channel === 'ebay' ? 'eBay' : 'Amazon'} · {a.name || a.external_key}</option>)}
           </select>
         </Field>
         <Field label="Product">
@@ -137,25 +150,31 @@ function ListingForm({ listing, onDone }) {
           </select>
         </Field>
       </div>
-      <Field label={`Title (${title.length}/80)`}>
-        <input className={input} required maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+      <Field label={`Title (${title.length}/${ebay ? 80 : 200})`}>
+        <input className={input} required maxLength={ebay ? 80 : 200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </Field>
       <Field label="Description">
         <textarea className={input} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <div className="space-y-1">
-        <Field label="eBay category">
-          <input className={input} placeholder="Search, for example “coffee mug”" value={q} onChange={(e) => setQ(e.target.value)} />
-        </Field>
-        {categoryId && <p className="text-sm">Chosen category: <strong>{categoryId}</strong></p>}
-        <ErrorText>{suggestions.isError ? errorMessage(suggestions.error) : ''}</ErrorText>
-        <ul className="text-sm">
-          {(suggestions.data ?? []).map((s) => (
-            <li key={s.id}><button type="button" className="text-left underline" onClick={() => { setCategoryId(s.id); setQ('') }}>{s.name}</button> <span className="text-slate-500">{s.path}</span></li>
-          ))}
-        </ul>
-      </div>
-      {specifics.data && (
+
+      {channel && (
+        <div className="space-y-1">
+          <Field label={ebay ? 'eBay category' : 'Amazon product type'}>
+            <input className={input} placeholder={ebay ? 'Search, for example “coffee mug”' : 'Search, for example “mug”'} value={q} onChange={(e) => setQ(e.target.value)} />
+          </Field>
+          {(ebay ? categoryId : productType) && <p className="text-sm">Chosen: <strong>{ebay ? categoryId : productType}</strong></p>}
+          <ErrorText>{suggestions.isError ? errorMessage(suggestions.error) : ''}</ErrorText>
+          <ul className="text-sm">
+            {(suggestions.data ?? []).map((s) => ebay ? (
+              <li key={s.id}><button type="button" className="text-left underline" onClick={() => { setCategoryId(s.id); setQ('') }}>{s.name}</button> <span className="text-slate-500">{s.path}</span></li>
+            ) : (
+              <li key={s.name}><button type="button" className="text-left underline" onClick={() => { setProductType(s.name); setQ('') }}>{s.display_name}</button> <span className="text-slate-500">{s.name}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {ebay && specifics.data && (
         <div className="space-y-2">
           <p className="text-sm font-medium">Item specifics</p>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -169,6 +188,34 @@ function ListingForm({ listing, onDone }) {
           </div>
         </div>
       )}
+
+      {amazon && (
+        <div className="space-y-3">
+          <Field label="Brand">
+            <input className={input} required value={brand} onChange={(e) => setBrand(e.target.value)} />
+          </Field>
+          <Field label="Bullet points (one per line, up to 5)">
+            <textarea className={input} rows={4} value={bullets} onChange={(e) => setBullets(e.target.value)} />
+          </Field>
+          {required.isError && <ErrorText>{errorMessage(required.error)}</ErrorText>}
+          {required.data && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Details Amazon asks for in this category</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {required.data.filter((a) => a.required && !a.managed && !(product?.variants ?? []).some((v) => a.name in (v.options ?? {}))).map((a) => (
+                  <label key={a.name} className="block text-sm">
+                    <span className="mb-1 block">{a.title} *</span>
+                    <input aria-label={a.title} className={input} required value={typeof attributes[a.name] === 'string' ? attributes[a.name] : ''}
+                      onChange={(e) => setAttributes({ ...attributes, [a.name]: e.target.value })} />
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">Each variant is listed as its own item on Amazon. Amazon variation families are not supported yet.</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {product && (
         <div className="space-y-1">
           <p className="text-sm font-medium">Price per variant (leave empty to not sell a variant here)</p>
