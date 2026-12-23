@@ -49,7 +49,7 @@ export default function MembersTab() {
     <div className="space-y-6">
       <ErrorText>{error}</ErrorText>
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
-      <table className="w-full max-w-2xl text-left text-sm">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[520px] text-left text-sm">
         <thead className="text-xs uppercase text-slate-500"><tr><th className="py-2">Email</th><th>Role</th><th /></tr></thead>
         <tbody>
           {(members.data ?? []).map((m) => {
@@ -72,7 +72,7 @@ export default function MembersTab() {
             )
           })}
         </tbody>
-      </table>
+      </table></div>
 
       {canManage && (
         <div className="space-y-3">

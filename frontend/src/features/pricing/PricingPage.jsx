@@ -197,7 +197,7 @@ function PriceLog() {
       <h2 className="font-semibold">Price log</h2>
       {log.isSuccess && !log.data.length && <p className="text-sm text-slate-500">No price changes yet.</p>}
       {log.data?.length > 0 && (
-        <table className="w-full rounded border border-slate-200 bg-white text-left text-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-slate-50 text-slate-600">
             <tr><th className="p-2">When</th><th className="p-2">SKU</th><th className="p-2">Channel</th><th className="p-2">Old</th><th className="p-2">New</th><th className="p-2">Why</th></tr>
           </thead>
@@ -210,7 +210,7 @@ function PriceLog() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </div>
   )

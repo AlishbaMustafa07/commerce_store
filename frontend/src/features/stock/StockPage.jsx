@@ -50,7 +50,7 @@ function Counts({ wsId }) {
       <input aria-label="Search stock" className={`${input} !w-64`} placeholder="Search SKU or title" value={search} onChange={(e) => setSearch(e.target.value)} />
       <ErrorText>{error}</ErrorText>
       {stock.isSuccess && !rows.length && <p className="text-sm text-slate-500">No stock counts yet. They are created when you import products from a channel or adjust a count here.</p>}
-      <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full min-w-[560px] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr><th className="p-2">SKU</th><th>Product</th><th>On hand</th><th>Available</th>{canEdit && <th>Change by</th>}</tr>
@@ -80,8 +80,8 @@ function Row({ row: r, canEdit, onAdjust }) {
       <td className={r.available === 0 ? 'font-semibold text-red-700' : ''}>{r.available}</td>
       {canEdit && (
         <td>
-          <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); onAdjust(n); setChange('') }}>
-            <input aria-label={`Change ${r.sku}`} className={`${input} !w-20`} type="number" placeholder="+5 / -2" value={change} onChange={(e) => setChange(e.target.value)} />
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); onAdjust(n); setChange('') }}>
+            <input aria-label={`Change ${r.sku}`} className={`${input} !w-24 min-w-24`} type="number" placeholder="+5 / -2" value={change} onChange={(e) => setChange(e.target.value)} />
             <button className={btnGhost} disabled={!n}>Apply</button>
           </form>
         </td>
@@ -101,7 +101,7 @@ function History({ wsId }) {
   const pages = Math.max(1, Math.ceil((moves.data?.count ?? 0) / 50))
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full min-w-[560px] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-2">Time</th><th>SKU</th><th>Change</th><th>Reason</th><th>Source</th><th>User</th></tr></thead>
           <tbody>

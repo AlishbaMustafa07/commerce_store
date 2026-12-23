@@ -70,13 +70,13 @@ export default function BillingTab() {
       {invoices.data?.length > 0 && (
         <div className="space-y-2">
           <h2 className="font-semibold">Invoices</h2>
-          <table className="w-full rounded border border-slate-200 bg-white text-left">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[520px] text-left text-sm">
             <tbody>
               {invoices.data.map((i) => (
                 <tr key={i.id} className="border-t border-slate-100"><td className="p-2">{i.number}</td><td className="p-2">{i.description}</td><td className="p-2">{i.currency} {i.amount}</td><td className="p-2"><Badge tone={i.status === 'paid' ? 'green' : 'amber'}>{i.status}</Badge></td><td className="p-2">{when(i.issued_at)}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
       {owner && <SupportAccess />}

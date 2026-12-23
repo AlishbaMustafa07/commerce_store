@@ -48,5 +48,5 @@ const BADGE = {
 }
 
 export function Badge({ tone = 'grey', children }) {
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE[tone]}`}>{children}</span>
+  return <span className={`inline-block self-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE[tone]}`}>{children}</span>
 }

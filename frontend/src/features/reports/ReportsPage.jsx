@@ -41,7 +41,7 @@ export default function ReportsPage() {
             {profit.data.totals.fees_estimated && <Badge tone="amber">Fees are estimated</Badge>}
           </div>
           {!profit.data.rows.length ? <p className="text-sm text-slate-500">No orders in this period.</p> : (
-            <table className="w-full rounded border border-slate-200 bg-white text-left text-sm">
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[700px] text-left text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr><th className="p-2">{GROUPS.find(([id]) => id === group)[1].replace('By ', '')}</th><th className="p-2">Orders</th><th className="p-2">Units</th><th className="p-2">Sales</th><th className="p-2">Cost</th><th className="p-2">Fees</th><th className="p-2">Shipping</th><th className="p-2">Refunds</th><th className="p-2">Profit</th></tr>
               </thead>
@@ -55,7 +55,7 @@ export default function ReportsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
       )}
@@ -77,11 +77,11 @@ function Stat({ label, value, tone = '' }) {
 
 function List({ title, items, detail }) {
   return (
-    <div className="rounded border border-slate-200 bg-white p-3 text-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
       <h2 className="mb-2 font-semibold">{title}</h2>
       {!items.length ? <p className="text-slate-500">None.</p> : (
         <ul className="max-h-60 space-y-1 overflow-y-auto">
-          {items.map((i) => <li key={i.sku} className="flex justify-between gap-2"><span className="truncate">{i.sku}{i.title ? ` · ${i.title}` : ''}</span><span className="text-slate-500">{detail(i)}</span></li>)}
+          {items.map((i) => <li key={i.sku} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{i.sku}{i.title ? ` · ${i.title}` : ''}</span><span className="shrink-0 whitespace-nowrap text-slate-500">{detail(i)}</span></li>)}
         </ul>
       )}
     </div>

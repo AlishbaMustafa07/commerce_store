@@ -48,3 +48,22 @@ body {
 input, select, textarea {
   background: #fff;
 }
+
+/* Tables: one padding for every cell (the first column used to be the only one with any),
+   headers stay on one line, long values wrap inside their cell instead of spilling out. */
+table th,
+table td {
+  padding: 0.6rem 0.65rem;
+  vertical-align: middle;
+}
+table th {
+  white-space: nowrap;
+  font-weight: 600;
+}
+table td {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table tbody tr:hover > td {
+  background: var(--color-slate-50);
+}
