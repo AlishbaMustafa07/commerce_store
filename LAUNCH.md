@@ -92,3 +92,20 @@ export failed at 50,000 SKUs on SQLite and would have used a lot of memory anywh
 
 Amazon variation families, FBA orders, Best Buy portal-only fields on full-offer updates, listing version history (LI-10),
 email alerts (NO-1), card payments, editing a price rule in the UI, entering order fees in the UI.
+
+## 7. Added after Step 8
+
+Built and tested with mocks only. None of it has run against a real channel, Stripe account or Google project yet.
+
+| Feature | Where | What still needs doing |
+|---|---|---|
+| Public home, pricing, free tools (margin calculator, listing grader) | `frontend/src/features/public` | Plan prices are still the placeholders in the billing seed migration. Fee presets in the margin calculator are typical figures, not quotes. |
+| Card payments (Stripe Checkout + signed webhook) | `backend/apps/billing/stripe_service.py` | Needs `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and a test-mode run end to end. A plan change cancels the old Stripe subscription and starts a new one (no proration credit). The trial-end rule (Checkout needs the trial end at least 48 h away) is from memory of Stripe's docs: check it. |
+| Google sign-in | `GoogleLoginView` + `GoogleButton.jsx` | Needs a Google OAuth client ID in both `.env` files. |
+| Activity log screen | `backend/apps/audit/views.py` | Owner, Admin and Manager only. |
+| "Why isn't this live" | `backend/apps/listings/diagnosis.py` | Uses our own checks, channel messages we stored, sync jobs and stock. It does not poll a channel's own listing-issues service, so a problem the channel never told us about cannot appear. |
+| Photo check | `backend/apps/listings/photos.py` | The per-channel rules are a table (`RULES`) written from the published guidelines as we understand them: confirm each against the channel's current rules. |
+| Scheduled publishing, auto-relist | `sync.tasks.publish_scheduled` | This task was an empty stub before: scheduling did not work at all until now. `sync.tasks.compare_stock` (the daily stock comparison) is still an empty stub. |
+| Buy Box monitor (Amazon) | `backend/apps/pricing/buybox.py` | Uses the same offers call as the repricer; its response shape is unverified against live Amazon (see section 6). |
+
+Not built: Walmart, TikTok Shop and noon connectors, eBay store health, and an assistant for Claude/ChatGPT. Each needs partner API access and documentation we do not have here.

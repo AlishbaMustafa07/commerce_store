@@ -10,6 +10,7 @@ import OrdersPage from './features/orders/OrdersPage'
 import ReportsPage from './features/reports/ReportsPage'
 import ApprovalsPage from './features/approvals/ApprovalsPage'
 import AgencyPage from './features/agency/AgencyPage'
+import ActivityPage from './features/activity/ActivityPage'
 import SettingsPage from './features/settings/SettingsPage'
 import AdminPage from './features/admin/AdminPage'
 
@@ -25,6 +26,7 @@ export const SCREENS = [
   { path: '/reports', title: 'Reports', Component: ReportsPage },
   { path: '/approvals', title: 'Approvals', Component: ApprovalsPage },
   { path: '/agency', title: 'Agency board', Component: AgencyPage },
+  { path: '/activity', title: 'Activity', Component: ActivityPage },
   { path: '/settings', title: 'Settings', Component: SettingsPage },
   { path: '/admin', title: 'Super admin', Component: AdminPage, staff: true },
 ]

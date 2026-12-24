@@ -4,8 +4,9 @@ import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
 import { Badge, ErrorText, Field, btn, btnDanger, btnGhost, input } from '../../shared/components/ui'
 import AiPanel from './AiPanel'
+import ListingHealth from './ListingHealth'
 
-const NAME = { ebay: 'eBay', amazon: 'Amazon', bestbuy: 'Best Buy' }
+const NAME = { ebay: 'eBay', amazon: 'Amazon', bestbuy: 'Best Buy', woocommerce: 'WooCommerce', shopify: 'Shopify' }
 const TONE = { draft: 'grey', awaiting_approval: 'blue', publishing: 'blue', in_review: 'blue', live: 'green', error: 'red', ended: 'grey' }
 const LABEL = { draft: 'Draft', awaiting_approval: 'Awaiting approval', publishing: 'Publishing…', in_review: 'In review', live: 'Live', error: 'Error', ended: 'Ended' }
 
@@ -38,6 +39,7 @@ export default function ListingsPage() {
 
 function ListingRow({ listing: l, canEdit, onEdit }) {
   const qc = useQueryClient()
+  const [health, setHealth] = useState(false)
   const [error, setError] = useState('')
   const [problems, setProblems] = useState([])
   const [checked, setChecked] = useState(false)
@@ -64,6 +66,10 @@ function ListingRow({ listing: l, canEdit, onEdit }) {
       {problems.length > 0 && <ul aria-label="Problems" className="list-disc rounded bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-800">{problems.map((m) => <li key={m}>{m}</li>)}</ul>}
       {checked && !problems.length && <p role="status" className="text-sm text-green-700">Ready to publish.</p>}
       <ErrorText>{error}</ErrorText>
+      <div className="flex flex-wrap gap-2">
+        <button className={btnGhost} aria-expanded={health} onClick={() => setHealth((h) => !h)}>{health ? 'Hide details' : 'Why / pictures / schedule'}</button>
+      </div>
+      {health && <ListingHealth listing={l} canEdit={canEdit} />}
       {canEdit && (
         <div className="flex flex-wrap gap-2">
           {l.status !== 'publishing' && <button className={btnGhost} onClick={onEdit}>Edit</button>}

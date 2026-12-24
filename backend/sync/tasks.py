@@ -154,8 +154,49 @@ def check_bestbuy_imports():
 
 @shared_task
 def compare_stock(): ...
+RELIST_EVERY = 3600  # seconds: a listing the channel keeps ending is not put back more than once an hour
+
+
 @shared_task
-def publish_scheduled(): ...
+def publish_scheduled():
+    """Publishes listings whose time has come, and relists ended ones that asked for it while there is stock."""
+    from datetime import timedelta
+    from rest_framework.exceptions import ValidationError
+    from apps.channels.models import ConnectionStatus
+    from apps.listings import actions
+    from apps.listings.models import Listing, ListingStatus
+    from apps.notifications.services import notify
+    from apps.stock.models import StockLevel
+
+    now = timezone.now()
+    startable = (ListingStatus.DRAFT, ListingStatus.ERROR, ListingStatus.ENDED)
+
+    def title(l):
+        return (l.content or {}).get("title") or l.product.title
+
+    for l in Listing.objects.filter(publish_at__lte=now, status__in=startable).select_related("channel_account", "product", "workspace"):
+        Listing.objects.filter(pk=l.pk).update(publish_at=None)  # claim it first so two workers never publish it twice
+        try:
+            actions.start_publish(l)
+        except ValidationError as exc:
+            Listing.objects.filter(pk=l.pk).update(status=ListingStatus.ERROR, errors=[str(exc.detail)])
+            notify(l.workspace, "scheduled_failed", f"'{title(l)}' could not go live at its scheduled time: {exc.detail}", dedupe_key=f"scheduled:{l.pk}")
+    # A scheduled time that passed while the listing was already live is simply forgotten.
+    Listing.objects.filter(publish_at__lte=now).exclude(status__in=startable).update(publish_at=None)
+
+    cutoff = now - timedelta(seconds=RELIST_EVERY)
+    ended = Listing.objects.filter(auto_relist=True, status=ListingStatus.ENDED, channel_account__status=ConnectionStatus.CONNECTED)
+    for l in ended.select_related("channel_account", "product", "workspace"):
+        if l.last_auto_relist and l.last_auto_relist > cutoff:
+            continue
+        ids = list(l.variants.values_list("variant_id", flat=True))
+        if not any(s.available > 0 for s in StockLevel.objects.filter(variant_id__in=ids)):
+            continue  # nothing to sell
+        Listing.objects.filter(pk=l.pk).update(last_auto_relist=now)
+        try:
+            actions.start_publish(l)
+        except ValidationError as exc:
+            notify(l.workspace, "relist_failed", f"'{title(l)}' ended and could not be relisted: {exc.detail}", dedupe_key=f"relist:{l.pk}")
 
 
 @shared_task

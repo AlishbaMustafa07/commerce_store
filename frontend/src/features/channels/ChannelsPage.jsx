@@ -21,7 +21,7 @@ export default function ChannelsPage() {
   const { workspace, canManage } = useAuth()
   const qc = useQueryClient()
   const [sp, setSp] = useSearchParams()
-  const [kind, setKind] = useState('woocommerce')
+  const [kind, setKind] = useState(KINDS[sp.get('connect')] ? sp.get('connect') : 'woocommerce') // sidebar "Connect" links preselect a channel
   const [address, setAddress] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [site, setSite] = useState('EBAY_US')

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
@@ -14,11 +15,28 @@ export default function BillingTab() {
   const [interval, setInterval] = useState('monthly')
   const [error, setError] = useState('')
   const owner = role === 'owner'
+  const [sp] = useSearchParams()
+  const paid = sp.get('billing') === 'success'
   const billing = useQuery({ queryKey: ['billing', workspace.id], queryFn: () => api.get('/billing/').then((r) => r.data) })
   const invoices = useQuery({ queryKey: ['invoices', workspace.id], enabled: ['owner', 'admin'].includes(role), queryFn: () => api.get('/billing/invoices/').then((r) => r.data) })
   const refresh = () => { qc.invalidateQueries({ queryKey: ['billing'] }); qc.invalidateQueries({ queryKey: ['invoices'] }); qc.invalidateQueries({ queryKey: ['workspaces'] }) }
   const fail = (e) => setError(errorMessage(e))
-  const choose = useMutation({ mutationFn: (plan) => api.post('/billing/', { plan, interval }), onSuccess: () => { setError(''); refresh() }, onError: fail })
+  // With card payments on, choosing a plan sends you to the payment page; the plan changes only once the payment is confirmed.
+  const go = (url) => window.location.assign(url)
+  const choose = useMutation({
+    mutationFn: (plan) => (billing.data?.card_payments
+      ? api.post('/billing/checkout/', { plan, interval }).then((r) => ({ url: r.data.url }))
+      : api.post('/billing/', { plan, interval })),
+    onSuccess: (d) => { setError(''); if (d?.url) go(d.url); else refresh() },
+    onError: fail,
+  })
+  const portal = useMutation({ mutationFn: () => api.post('/billing/portal/').then((r) => r.data), onSuccess: (d) => go(d.url), onError: fail })
+  // Stripe confirms a payment a moment after the customer comes back, so look again a few times.
+  useEffect(() => {
+    if (!paid) return undefined
+    const timers = [3000, 8000, 15000].map((ms) => setTimeout(() => qc.invalidateQueries({ queryKey: ['billing'] }), ms))
+    return () => timers.forEach(clearTimeout)
+  }, [paid, qc])
   const cancel = useMutation({ mutationFn: (undo) => api.post('/billing/cancel/', { undo }), onSuccess: () => { setError(''); refresh() }, onError: fail })
   const d = billing.data
   const sub = d?.subscription
@@ -27,6 +45,7 @@ export default function BillingTab() {
       <ErrorText>{billing.isError ? errorMessage(billing.error) : ''}</ErrorText>
       {d && (
         <>
+          {paid && <p role="status" className="rounded bg-green-50 px-3 py-2 text-green-800">Thank you. We are confirming your payment; this page updates in a moment.</p>}
           {d.read_only && <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">This workspace's plan has ended, so it is read-only. Choose a plan to continue.{sub?.delete_after ? ` Your data is kept until ${when(sub.delete_after)}.` : ''}</p>}
           <div className="space-y-2 rounded border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-2">
@@ -40,6 +59,7 @@ export default function BillingTab() {
                 <li key={k}><p className="text-slate-500">{label}</p><p className="font-medium">{d.usage[k]} of {d.limits[k]}</p><progress aria-label={label} className="w-full" max={d.limits[k]} value={Math.min(d.usage[k], d.limits[k])} /></li>
               ))}
             </ul>
+            {owner && d.card_on_file && <button className={btnGhost} disabled={portal.isPending} onClick={() => portal.mutate()}>Manage card and invoices</button>}
             {owner && sub && ['active', 'past_due'].includes(sub.status) && (
               <button className={btnGhost} onClick={() => cancel.mutate(!sub.cancel_at_period_end)}>{sub.cancel_at_period_end ? 'Keep my plan' : 'Cancel at the end of the period'}</button>
             )}
@@ -57,12 +77,14 @@ export default function BillingTab() {
                     <h3 className="font-semibold">{p.name}</h3>
                     <p className="text-lg">{p.currency} {interval === 'yearly' ? p.price_yearly : p.price_monthly}<span className="text-sm text-slate-500"> / {interval === 'yearly' ? 'year' : 'month'}</span></p>
                     <p className="text-slate-600">{p.max_channels} channels · {p.max_skus} SKUs · {p.max_users} users · {p.ai_requests} AI requests a month</p>
-                    {owner && <button className={current ? btnGhost : btn} disabled={current || choose.isPending} onClick={() => choose.mutate(p.code)}>{current ? 'Current plan' : sub?.status === 'trialing' || !sub || sub.status === 'ended' ? 'Choose' : 'Switch'}</button>}
+                    {owner && <button className={current ? btnGhost : btn} disabled={current || choose.isPending} onClick={() => choose.mutate(p.code)}>{current ? 'Current plan' : d.card_payments ? 'Subscribe' : sub?.status === 'trialing' || !sub || sub.status === 'ended' ? 'Choose' : 'Switch'}</button>}
                   </div>
                 )
               })}
             </div>
-            <p className="text-xs text-slate-500">Invoices are created for each period. Card payment is not connected yet: pay an invoice as your account manager tells you.</p>
+            {d.card_payments
+              ? <p className="text-xs text-slate-500">You pay by card on Stripe's secure page. We never see your card number.{sub?.status === 'trialing' ? ' If you subscribe during your free trial, your card is charged when the trial ends.' : ''}</p>
+              : <p className="text-xs text-slate-500">Invoices are created for each period. Card payment is not connected yet: pay an invoice as your account manager tells you.</p>}
           </div>
           <ErrorText>{error}</ErrorText>
         </>

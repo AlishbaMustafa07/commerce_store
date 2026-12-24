@@ -29,7 +29,7 @@ class ListingSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Listing
-        fields = ["id", "product", "channel_account", "channel", "status", "content", "price", "errors", "variants", "created_at"]
+        fields = ["id", "product", "channel_account", "channel", "status", "content", "price", "errors", "variants", "publish_at", "auto_relist", "created_at"]
         read_only_fields = ["id", "status", "errors", "created_at"]
 
     def validate_content(self, value):
@@ -46,7 +46,15 @@ class ListingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Bullet points must be a list of text.")
         return value
 
+    def validate_publish_at(self, value):
+        from django.utils import timezone
+        if value is not None and value <= timezone.now():
+            raise serializers.ValidationError("Choose a time in the future.")
+        return value
+
     def validate(self, attrs):
+        if attrs.get("publish_at") and self.instance and self.instance.status in ("live", "publishing", "in_review"):
+            raise serializers.ValidationError({"publish_at": "This listing is already on sale."})
         ws = self.context["request"].workspace
         product = attrs.get("product") or (self.instance.product if self.instance else None)
         account = attrs.get("channel_account") or (self.instance.channel_account if self.instance else None)

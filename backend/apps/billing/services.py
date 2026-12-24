@@ -159,6 +159,9 @@ def cancel(workspace, undo=False):
     sub = subscription_of(workspace)
     if sub is None or sub.status == Subscription.Status.ENDED:
         raise ValidationError("There is no plan to cancel.")
+    if sub.stripe_subscription_id:  # the card payment lives at Stripe, so stop it there too
+        from . import stripe_service
+        stripe_service.set_cancel(sub, not undo)
     sub.cancel_at_period_end = not undo
     sub.save(update_fields=["cancel_at_period_end"])
     return sub
@@ -180,11 +183,20 @@ def run_billing(now=None):
     now = now or timezone.now()
     stats = {"ended": 0, "renewed": 0, "past_due": 0}
     for sub in Subscription.objects.filter(status=Subscription.Status.TRIALING, trial_ends_at__lte=now).select_related("workspace", "plan"):
+        if sub.stripe_subscription_id and sub.trial_ends_at > now - timedelta(days=2):
+            continue  # Stripe charges the card when the trial ends; give its payment message time to arrive
         end_subscription(sub, "trial_over")
         stats["ended"] += 1
     for sub in Subscription.objects.filter(status=Subscription.Status.TRIALING, trial_ends_at__gt=now, trial_ends_at__lte=now + timedelta(days=3)).select_related("workspace"):
         notify(sub.workspace, "trial_ending", f"Your free trial ends on {sub.trial_ends_at:%d %b %Y}. Choose a plan to keep your data.", dedupe_key=f"trial-ending:{sub.pk}")
     for sub in Subscription.objects.filter(status__in=[Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE], period_end__lte=now).select_related("workspace", "plan"):
+        if sub.stripe_subscription_id:  # Stripe bills this one and tells us; only react if its message never arrived
+            if sub.status == Subscription.Status.ACTIVE and sub.period_end <= now - timedelta(days=settings.INVOICE_GRACE_DAYS):
+                sub.status = Subscription.Status.PAST_DUE
+                sub.save(update_fields=["status"])
+                notify(sub.workspace, "payment_overdue", "We have not received your latest card payment. Check your card in Billing.", dedupe_key=f"stripe-late:{sub.pk}")
+                stats["past_due"] += 1
+            continue
         if sub.cancel_at_period_end:
             end_subscription(sub, "cancelled")
             stats["ended"] += 1

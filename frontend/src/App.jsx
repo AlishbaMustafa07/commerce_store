@@ -8,10 +8,35 @@ import VerifyEmailPage from './features/auth/VerifyEmailPage'
 import ResetPasswordPage from './features/auth/ResetPasswordPage'
 import AmazonLoginPage from './features/channels/AmazonLoginPage'
 import AcceptInvitePage from './features/auth/AcceptInvitePage'
+import { useAuth } from './shared/auth/AuthContext'
+import LandingPage from './features/public/LandingPage'
+import PricingPage from './features/public/PricingPage'
+import ToolsPage from './features/public/ToolsPage'
+import MarginCalculatorPage from './features/public/tools/MarginCalculatorPage'
+import ListingGraderPage from './features/public/tools/ListingGraderPage'
+import DashboardPage from './features/dashboard/DashboardPage'
+
+// Visitors see the public home page; signed-in users go straight to their dashboard.
+function Home() {
+  const { authed } = useAuth()
+  if (!authed) return <LandingPage />
+  return (
+    <RequireAuth>
+      <Layout>
+        <DashboardPage />
+      </Layout>
+    </RequireAuth>
+  )
+}
 
 export default function App() {
   return (
     <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/pricing" element={<PricingPage />} />
+      <Route path="/tools" element={<ToolsPage />} />
+      <Route path="/tools/margin-calculator" element={<MarginCalculatorPage />} />
+      <Route path="/tools/listing-grader" element={<ListingGraderPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -25,7 +50,7 @@ export default function App() {
         }
       >
         <Route path="/amazon/login" element={<AmazonLoginPage />} />
-        {SCREENS.map(({ path, Component }) => (
+        {SCREENS.filter((s) => s.path !== '/').map(({ path, Component }) => (
           <Route key={path} path={path} element={<Component />} />
         ))}
       </Route>

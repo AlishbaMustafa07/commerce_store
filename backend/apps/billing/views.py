@@ -10,6 +10,7 @@ from apps.workspaces.models import Role
 from apps.workspaces.permissions import WorkspaceRolePermission
 
 from . import services
+from . import stripe_service
 from .models import Invoice, Plan, SupportGrant
 
 OWNER = {Role.OWNER}
@@ -36,10 +37,13 @@ class BillingView(APIView):
                 "period_end": sub.period_end, "cancel_at_period_end": sub.cancel_at_period_end, "delete_after": sub.delete_after},
             "limits": services.limits(ws), "usage": services.usage(ws), "read_only": services.is_read_only(ws),
             "plans": [self.plan_data(p) for p in Plan.objects.filter(public=True)],
+            "card_payments": stripe_service.enabled(), "card_on_file": bool(sub and sub.stripe_customer_id),
         })
 
     def post(self, request):
-        """Choose or change the plan: {plan, interval}."""
+        """Choose or change the plan: {plan, interval}. With card payments on, a plan is chosen through /billing/checkout/ instead."""
+        if stripe_service.enabled():
+            raise ValidationError("Choose your plan with the Subscribe button so your card can be charged.")
         plan = Plan.objects.filter(code=request.data.get("plan")).first()
         if plan is None:
             raise ValidationError({"plan": "Choose a plan."})
@@ -98,3 +102,55 @@ class SupportAccessView(APIView):
         SupportGrant.objects.filter(workspace=request.workspace, revoked_at__isnull=True).update(revoked_at=timezone.now())
         audit.log(request.user, request.workspace, "support.revoke")
         return Response(self.state(request.workspace))
+
+
+class CheckoutView(APIView):
+    """Starts a card payment: returns the address of Stripe's payment page. The plan changes only when Stripe confirms payment."""
+    permission_classes = [WorkspaceRolePermission]
+    write_roles = OWNER
+    allow_when_ended = True
+
+    def post(self, request):
+        plan = Plan.objects.filter(code=request.data.get("plan"), public=True).first()
+        if plan is None:
+            raise ValidationError({"plan": "Choose a plan."})
+        url = stripe_service.create_checkout(request.workspace, request.user, plan, request.data.get("interval", "monthly"))
+        audit.log(request.user, request.workspace, "billing.checkout_started", after={"plan": plan.code, "interval": request.data.get("interval", "monthly")})
+        return Response({"url": url})
+
+
+class PortalView(APIView):
+    """Stripe's page where the customer updates their card or reads their invoices."""
+    permission_classes = [WorkspaceRolePermission]
+    write_roles = OWNER
+    allow_when_ended = True
+
+    def post(self, request):
+        return Response({"url": stripe_service.create_portal(request.workspace)})
+
+
+class StripeWebhook(APIView):
+    """Stripe tells us about payments here. Public, but every message must carry a valid signature."""
+    authentication_classes = []
+    permission_classes = []
+    throttle_classes = []
+
+    def post(self, request):
+        if not stripe_service.enabled():
+            return Response(status=404)
+        try:
+            event = stripe_service.parse_event(request.body, request.headers.get("Stripe-Signature", ""))
+        except ValueError:
+            return Response({"detail": "Invalid signature."}, status=400)
+        stripe_service.handle_event(event)
+        return Response({"received": True})
+
+
+class PublicPlans(APIView):
+    """The pricing page: plan names, prices and limits, for visitors who have not signed up. Nothing private in it."""
+    authentication_classes = []
+    permission_classes = []
+
+    def get(self, request):
+        from django.conf import settings
+        return Response({"trial_days": settings.TRIAL_DAYS, "plans": [BillingView.plan_data(p) for p in Plan.objects.filter(public=True)]})

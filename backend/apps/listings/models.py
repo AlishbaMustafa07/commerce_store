@@ -26,6 +26,9 @@ class Listing(models.Model):
     content = models.JSONField(default=dict, blank=True)  # channel-specific title, description, attributes
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     errors = models.JSONField(default=list, blank=True)
+    publish_at = models.DateTimeField(null=True, blank=True)  # go live at this time (scheduled listing)
+    auto_relist = models.BooleanField(default=False)  # put it back on sale when the channel ends it and there is stock
+    last_auto_relist = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

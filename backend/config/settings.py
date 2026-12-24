@@ -187,6 +187,7 @@ AMAZON_ENV = os.environ.get("AMAZON_ENV", "production")  # or "sandbox"
 AMAZON_APP_BETA = os.environ.get("AMAZON_APP_BETA", "0") == "1"  # 1 while the app is still in Draft
 CELERY_BEAT_SCHEDULE["check-bestbuy-imports"] = {"task": "sync.tasks.check_bestbuy_imports", "schedule": 300.0}
 CELERY_BEAT_SCHEDULE["check-amazon-listings"] = {"task": "sync.tasks.check_amazon_listings", "schedule": 300.0}
+CELERY_BEAT_SCHEDULE["check-buybox"] = {"task": "apps.pricing.tasks.check_buybox", "schedule": 900.0}
 CELERY_BEAT_SCHEDULE["reprice-amazon"] = {"task": "apps.pricing.tasks.reprice_amazon", "schedule": 600.0}
 
 # AI writing tools. The key comes from the environment only. Monthly request limits come from the plan (billing app).
@@ -195,6 +196,13 @@ AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 AI_EFFORT = os.environ.get("AI_EFFORT", "medium")
 AI_REFUSAL_FALLBACK = os.environ.get("AI_REFUSAL_FALLBACK", "1") == "1"
 AI_FALLBACK_LIMIT = 30  # used only when no plan is set up
+
+# Card payments (Stripe). Without a key the plan screen still works as before (invoices are marked paid by staff).
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+if STRIPE_SECRET_KEY and not STRIPE_WEBHOOK_SECRET:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("STRIPE_WEBHOOK_SECRET must be set when STRIPE_SECRET_KEY is set, or payments cannot be confirmed.")
 
 # Billing (AD-1 to AD-3)
 TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "14"))

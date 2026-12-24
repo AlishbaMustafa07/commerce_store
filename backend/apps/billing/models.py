@@ -45,6 +45,8 @@ class Subscription(models.Model):
     cancel_at_period_end = models.BooleanField(default=False)
     ended_at = models.DateTimeField(null=True, blank=True)
     delete_after = models.DateTimeField(null=True, blank=True)
+    stripe_customer_id = models.CharField(max_length=64, blank=True)
+    stripe_subscription_id = models.CharField(max_length=64, blank=True)  # set once the customer pays by card through Stripe
     created_at = models.DateTimeField(auto_now_add=True)
 
 

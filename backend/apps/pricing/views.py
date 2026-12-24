@@ -102,3 +102,24 @@ class PriceImportView(APIView):
         from .tasks import price_import_task
         transaction.on_commit(lambda: price_import_task.delay(job.pk, text))
         return Response({"job_id": job.pk}, status=202)
+
+
+class BuyBoxView(APIView):
+    """Buy Box monitor: how many of our Amazon offers hold the Buy Box, and which ones lost it (newest loss first)."""
+    permission_classes = [WorkspaceRolePermission]
+
+    def get(self, request):
+        from .models import BuyBoxState
+        rows = BuyBoxState.objects.filter(workspace=request.workspace)
+        count = lambda st: rows.filter(state=st).count()
+        won, lost, none = count("won"), count("lost"), count("none")
+        checked = won + lost + none
+        items = rows.exclude(state="won").select_related("listing_variant__variant", "listing_variant__listing__product").order_by("-lost_since")[:50]
+        return Response({
+            "checked": checked, "won": won, "lost": lost, "none": none,
+            "win_rate": round(100 * won / checked, 1) if checked else None,
+            "last_checked": rows.order_by("-checked_at").values_list("checked_at", flat=True).first(),
+            "items": [{"sku": r.listing_variant.channel_sku or r.listing_variant.variant.sku,
+                       "title": (r.listing_variant.listing.content or {}).get("title") or r.listing_variant.listing.product.title,
+                       "state": r.state, "my_price": r.my_price, "box_price": r.box_price, "lowest_price": r.lowest_price,
+                       "offers": r.offers, "lost_since": r.lost_since} for r in items]})

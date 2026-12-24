@@ -47,3 +47,22 @@ test('only the owner can change the plan or give support access', async () => {
   expect(screen.queryByRole('button', { name: 'Choose' })).toBeNull()
   expect(screen.queryByText('Support access')).toBeNull()
 })
+
+test('with card payments on, Subscribe goes to the payment page and no plan is changed here', async () => {
+  mock(billing({ card_payments: true, card_on_file: true }))
+  const post = vi.spyOn(api, 'post').mockImplementation((url) => Promise.resolve({ data: url === '/billing/checkout/' ? { url: 'https://checkout.stripe.test/s1' } : { url: 'https://portal.stripe.test/p1' } }))
+  const original = window.location
+  delete window.location
+  window.location = { assign: vi.fn(), search: '' }
+  try {
+    renderWithApp(<BillingTab />)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Subscribe' }))[0])
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/billing/checkout/', { plan: 'starter', interval: 'monthly' }))
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith('https://checkout.stripe.test/s1'))
+    expect(post).not.toHaveBeenCalledWith('/billing/', expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: 'Manage card and invoices' }))
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith('https://portal.stripe.test/p1'))
+  } finally {
+    window.location = original
+  }
+})

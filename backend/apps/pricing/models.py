@@ -81,3 +81,21 @@ class RepricerSetting(models.Model):
     paused = models.BooleanField(default=False)
     paused_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     paused_at = models.DateTimeField(null=True, blank=True)
+
+
+class BuyBoxState(models.Model):
+    """Who holds the Buy Box on one of our Amazon offers, as of the last check. One row per offer, kept up to date."""
+    class State(models.TextChoices):
+        WON = "won", "We have the Buy Box"
+        LOST = "lost", "Someone else has it"
+        NONE = "none", "Nobody has it"
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="buybox_states")
+    listing_variant = models.OneToOneField("listings.ListingVariant", on_delete=models.CASCADE, related_name="buybox")
+    state = models.CharField(max_length=5, choices=State.choices)
+    my_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)  # landed (price + shipping)
+    box_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    lowest_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    offers = models.PositiveIntegerField(default=0)
+    checked_at = models.DateTimeField()
+    lost_since = models.DateTimeField(null=True, blank=True)

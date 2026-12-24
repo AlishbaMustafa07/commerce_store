@@ -54,6 +54,20 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
         audit.log(self.request.user, self.request.workspace, "listing.create", listing, after=listing.content)
 
     @action(detail=True, methods=["get"])
+    def why(self, request, pk=None):
+        """Why isn't this listing live? The real reason, in plain words, and what to do."""
+        from .diagnosis import diagnose
+        return Response(diagnose(self.get_object()))
+
+    @action(detail=True, methods=["get"])
+    def photos(self, request, pk=None):
+        """Photo check against this channel's picture rules. Review only."""
+        from .photos import check_images
+        listing = self.get_object()
+        urls = (listing.content or {}).get("images") or listing.product.images or []
+        return Response(check_images(listing.channel_account.channel, urls))
+
+    @action(detail=True, methods=["get"])
     def history(self, request, pk=None):
         """AG-4: every change, approval and publish of this listing, with who did it."""
         from .approvals import listing_history
@@ -84,6 +98,8 @@ class ListingViewSet(WorkspaceScopedMixin, mixins.CreateModelMixin, mixins.Retri
     def end(self, request, pk=None):
         listing = self.get_object()
         actions.start_end(listing)
+        listing.auto_relist = False  # ending it by hand means it should stay ended
+        listing.save(update_fields=["auto_relist"])
         audit.log(request.user, request.workspace, "listing.end", listing)
         return Response(status=202)
 

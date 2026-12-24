@@ -77,12 +77,14 @@ export default function DashboardPage() {
   const start = daysAgo(DAYS - 1), end = daysAgo(0)
   const cur = workspace.currency ?? 'USD'
   const m = (v) => money(v, cur)
+  const mm = (v) => (v == null ? '—' : m(v))
 
   const alerts = useQuery({ queryKey: ['notifications', workspace.id], queryFn: () => api.get('/notifications/').then((r) => r.data.results), refetchInterval: 30000 })
   const channels = useQuery({ queryKey: ['channels', workspace.id], queryFn: () => api.get('/channels/').then((r) => r.data.results) })
   const daily = useQuery({ queryKey: ['dash-daily', workspace.id], queryFn: () => api.get('/reports/profit/', { params: { start, end, group_by: 'date' } }).then((r) => r.data), retry: false })
   const byChannel = useQuery({ queryKey: ['dash-channel', workspace.id], queryFn: () => api.get('/reports/sales/', { params: { start, end, group_by: 'channel' } }).then((r) => r.data), retry: false })
   const products = useQuery({ queryKey: ['dash-products', workspace.id], queryFn: () => api.get('/reports/products/', { params: { start, end } }).then((r) => r.data), retry: false })
+  const buybox = useQuery({ queryKey: ['dash-buybox', workspace.id], queryFn: () => api.get('/buybox/').then((r) => r.data), retry: false })
   const approvals = useQuery({ queryKey: ['dash-approvals', workspace.id], queryFn: () => api.get('/approvals/', { params: { status: 'pending' } }).then((r) => r.data), retry: false })
   const readAll = useMutation({ mutationFn: () => api.post('/notifications/read-all/'), onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }) })
 
@@ -159,6 +161,27 @@ export default function DashboardPage() {
           </ul>
         </Card>
       </div>
+
+      {buybox.data?.checked > 0 && (
+        <Card title="Amazon Buy Box" action={<span className="text-xs text-slate-500">checked {when(buybox.data.last_checked)}</span>}>
+          <div className="flex flex-wrap items-center gap-6 text-sm">
+            <div><p className="text-3xl font-semibold">{buybox.data.win_rate}%</p><p className="text-slate-500">of {buybox.data.checked} offers hold the Buy Box</p></div>
+            <div><p className="text-xl font-semibold text-green-700">{buybox.data.won}</p><p className="text-slate-500">winning</p></div>
+            <div><p className="text-xl font-semibold text-red-700">{buybox.data.lost}</p><p className="text-slate-500">lost to someone else</p></div>
+            <div><p className="text-xl font-semibold text-slate-600">{buybox.data.none}</p><p className="text-slate-500">nobody has it</p></div>
+          </div>
+          {buybox.data.items.length > 0 && (
+            <ul className="mt-4 space-y-2 text-sm">
+              {buybox.data.items.slice(0, 5).map((i) => (
+                <li key={i.sku} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                  <span className="min-w-0 break-words font-medium">{i.sku} <span className="font-normal text-slate-500">{i.title}</span></span>
+                  <span className="whitespace-nowrap text-slate-600">{i.state === 'lost' ? `yours ${mm(i.my_price)} · winner ${mm(i.box_price)}` : 'no one holds it'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <Card
         title={<>Alerts {unread.length > 0 && <Badge tone="red">{unread.length}</Badge>}</>}

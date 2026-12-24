@@ -68,3 +68,11 @@ def reprice_amazon():
     from apps.channels.models import ChannelAccount, ConnectionStatus
     for account in ChannelAccount.objects.filter(channel="amazon", status=ConnectionStatus.CONNECTED).select_related("workspace"):
         reprice_account(account)
+
+
+@shared_task
+def check_buybox():
+    from apps.channels.models import ChannelAccount, ConnectionStatus
+    from .buybox import check_account
+    for account in ChannelAccount.objects.filter(channel="amazon", status=ConnectionStatus.CONNECTED).select_related("workspace"):
+        check_account(account)

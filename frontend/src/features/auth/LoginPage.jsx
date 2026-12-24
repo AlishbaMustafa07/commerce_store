@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
 import { AuthCard, ErrorText, Field, btn, input } from '../../shared/components/ui'
+import GoogleButton from './GoogleButton'
 
 // Only allow redirects to pages inside this app.
 export function safeNext(next) {
@@ -19,9 +20,13 @@ export default function LoginPage() {
   const { register, handleSubmit } = useForm()
   const [needOtp, setNeedOtp] = useState(false)
   const [error, setError] = useState('')
+  const [googleToken, setGoogleToken] = useState('')
 
   const m = useMutation({
-    mutationFn: (v) => api.post('/auth/login/', v).then((r) => r.data),
+    mutationFn: (v) => {
+      const token = v.idToken || googleToken // a Google sign-in carries its token; a later two-step code reuses it
+      return (token ? api.post('/auth/google/', { id_token: token, otp: v.otp }) : api.post('/auth/login/', v)).then((r) => r.data)
+    },
     onSuccess: (d) => {
       if (d.two_factor_required) {
         setNeedOtp(true)
@@ -38,13 +43,18 @@ export default function LoginPage() {
 
   return (
     <AuthCard title="Sign in">
+      <GoogleButton onToken={(t) => { setGoogleToken(t); m.mutate({ idToken: t, otp: '' }) }} />
       <form className="space-y-3" onSubmit={handleSubmit((v) => m.mutate(v))}>
-        <Field label="Email">
-          <input className={input} type="email" autoComplete="username" required {...register('email')} />
-        </Field>
-        <Field label="Password">
-          <input className={input} type="password" autoComplete="current-password" required {...register('password')} />
-        </Field>
+        {!googleToken && (
+          <>
+            <Field label="Email">
+              <input className={input} type="email" autoComplete="username" required {...register('email')} />
+            </Field>
+            <Field label="Password">
+              <input className={input} type="password" autoComplete="current-password" required {...register('password')} />
+            </Field>
+          </>
+        )}
         {needOtp && (
           <Field label="Two-step code">
             <input className={input} inputMode="numeric" autoComplete="one-time-code" autoFocus required {...register('otp')} />
