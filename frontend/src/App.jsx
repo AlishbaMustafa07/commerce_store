@@ -7,6 +7,7 @@ import RegisterPage from './features/auth/RegisterPage'
 import VerifyEmailPage from './features/auth/VerifyEmailPage'
 import ResetPasswordPage from './features/auth/ResetPasswordPage'
 import AmazonLoginPage from './features/channels/AmazonLoginPage'
+import ChannelConnectPage from './features/channels/ChannelConnectPage'
 import AcceptInvitePage from './features/auth/AcceptInvitePage'
 import { useAuth } from './shared/auth/AuthContext'
 import LandingPage from './features/public/LandingPage'
@@ -50,6 +51,7 @@ export default function App() {
         }
       >
         <Route path="/amazon/login" element={<AmazonLoginPage />} />
+        <Route path="/channels/connect/:channel" element={<ChannelConnectPage />} />
         {SCREENS.filter((s) => s.path !== '/').map(({ path, Component }) => (
           <Route key={path} path={path} element={<Component />} />
         ))}
