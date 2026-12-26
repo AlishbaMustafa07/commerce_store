@@ -69,12 +69,25 @@ test('connecting eBay sends the chosen site, and the settings panel saves policy
     fulfillment_policy_id: 'F1', payment_policy_id: 'P1', return_policy_id: 'R1', merchant_location_key: 'loc1' }))
 })
 
-test('an Amazon card opens the marketplace popup, and a marketplace leads to the sign-in page', async () => {
+test('picking an Amazon marketplace goes straight to Seller Central', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { results: [] } })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { authorize_url: 'https://sellercentral.amazon.co.uk/apps/authorize/consent?x=1' } })
+  const go = vi.spyOn(nav, 'redirect').mockImplementation(() => {})
+  renderWithApp(<ChannelsPage />, { route: '/channels' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Amazon' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Amazon UK' }))
+  await waitFor(() => expect(go).toHaveBeenCalledWith('https://sellercentral.amazon.co.uk/apps/authorize/consent?x=1'))
+  expect(post).toHaveBeenCalledWith('/channels/amazon/connect/', { marketplace: 'UK' })
+})
+
+test('if Amazon cannot be opened, the sign-in page is shown to say why', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { results: [] } })
+  vi.spyOn(api, 'post').mockRejectedValue({ response: { data: ['Amazon is not set up on this server yet.'] } })
   renderWithApp(<><ChannelsPage /><Routes><Route path="/channels/connect/:channel" element={<p>sign-in page</p>} /></Routes></>, { route: '/channels' })
   fireEvent.click(await screen.findByRole('button', { name: 'Amazon' }))
   expect(screen.getByRole('dialog', { name: 'Select Amazon Marketplace' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Amazon UK' }))
+  expect(await screen.findByText('sign-in page')).toBeTruthy()
 })
 
 test('a store card (not a marketplace) has no popup', async () => {

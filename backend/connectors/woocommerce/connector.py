@@ -49,6 +49,17 @@ class Connector(BaseConnector):
             "consumer_secret": consumer_secret, "webhook_secret": webhook_secret,
         })
 
+    def connect_with_keys(self, store_url, consumer_key, consumer_secret, webhook_secret):
+        """For keys the seller made by hand: try them on the store before calling it connected."""
+        self.finish_connect(store_url, consumer_key, consumer_secret, webhook_secret)
+        r = self._request("GET", "products", params={"per_page": 1})
+        try:
+            ok = isinstance(r.json(), list)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ChannelRequestError("That address did not answer like a WooCommerce store.")
+
     def register_webhooks(self, delivery_url):
         """Webhooks give fast updates; scheduled checks cover the stores where they fail."""
         secret = self._creds()["webhook_secret"]

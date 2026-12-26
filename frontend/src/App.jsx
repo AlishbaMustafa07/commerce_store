@@ -16,6 +16,7 @@ import ToolsPage from './features/public/ToolsPage'
 import MarginCalculatorPage from './features/public/tools/MarginCalculatorPage'
 import ListingGraderPage from './features/public/tools/ListingGraderPage'
 import DashboardPage from './features/dashboard/DashboardPage'
+import TrueMarginPage from './features/margin/TrueMarginPage'
 
 // Visitors see the public home page; signed-in users go straight to their dashboard.
 function Home() {
@@ -50,6 +51,7 @@ export default function App() {
           </RequireAuth>
         }
       >
+        <Route path="/true-margin/:tab" element={<TrueMarginPage />} />
         <Route path="/amazon/login" element={<AmazonLoginPage />} />
         <Route path="/channels/connect/:channel" element={<ChannelConnectPage />} />
         {SCREENS.filter((s) => s.path !== '/').map(({ path, Component }) => (

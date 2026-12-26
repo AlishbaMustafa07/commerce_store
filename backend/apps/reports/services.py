@@ -46,7 +46,7 @@ def _blank():
 
 
 def collect(workspace, start, end, tz, channel=None, group_by="channel"):
-    """Returns (groups, warnings). One entry per group_by value (channel | sku | date)."""
+    """Returns (groups, warnings). One entry per group_by value (channel | sku | date | order)."""
     lo = datetime.combine(start, time.min, tzinfo=tz)
     hi = datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz)
     orders = Order.objects.filter(workspace=workspace, ordered_at__gte=lo, ordered_at__lt=hi).exclude(status=OrderStatus.CANCELLED)
@@ -78,7 +78,8 @@ def collect(workspace, start, end, tz, channel=None, group_by="channel"):
         local_day = order.ordered_at.astimezone(tz).date().isoformat()
         for l in lines:
             share = (l.price * l.quantity) / gross
-            key = {"channel": order.channel_account.channel, "sku": l.sku or "(no SKU)", "date": local_day}[group_by]
+            key = {"channel": order.channel_account.channel, "sku": l.sku or "(no SKU)", "date": local_day,
+                   "order": f"{local_day} · {order.channel_account.channel} · {order.number or order.channel_order_id}"}[group_by]
             g = groups[key]
             g["orders"].add(order.pk)
             g["units"] += l.quantity

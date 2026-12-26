@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
@@ -25,7 +25,10 @@ export default function ChannelConnectPage() {
   const navigate = useNavigate()
   const [address, setAddress] = useState(sp.get('address') ?? '')
   const [apiKey, setApiKey] = useState('')
-  const [error, setError] = useState('')
+  const [consumerKey, setConsumerKey] = useState('')
+  const [consumerSecret, setConsumerSecret] = useState('')
+  const location = useLocation()
+  const [error, setError] = useState(location.state?.error ?? '')
 
   const kind = KINDS[channel]
   const look = LOOK[channel]
@@ -33,17 +36,20 @@ export default function ChannelConnectPage() {
   const usesSite = channel === 'amazon' || channel === 'ebay'
   const site = sp.get('site') && sites[sp.get('site')] ? sp.get('site') : channel === 'amazon' ? 'US' : 'EBAY_US'
 
+  const usesKeys = channel === 'woocommerce' && !!(consumerKey || consumerSecret)
+
   const connect = useMutation({
     mutationFn: () => {
       const value = usesSite ? site : address
       if (channel === 'amazon') localStorage.setItem('amazon_marketplace', value)
-      const body = { [kind.field]: value, ...(channel === 'bestbuy' ? { api_key: apiKey } : {}) }
+      const body = { [kind.field]: value, ...(channel === 'bestbuy' ? { api_key: apiKey } : {}), ...(usesKeys ? { consumer_key: consumerKey, consumer_secret: consumerSecret } : {}) }
       return api.post(`/channels/${channel}/connect/`, body).then((r) => r.data)
     },
     onSuccess: (d) => {
       if (d.authorize_url) return redirect(d.authorize_url) // the channel asks the seller to sign in and approve access
       setApiKey('')
-      navigate(`/channels?connected=${channel}`) // Best Buy needs no approval page
+      setConsumerSecret('')
+      navigate(`/channels?connected=${channel}`) // pasted keys need no approval page
     },
     onError: (e) => setError(errorMessage(e)),
   })
@@ -86,11 +92,25 @@ export default function ChannelConnectPage() {
               <input className={input} type="password" required autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
             </Field>
           )}
+          {channel === 'woocommerce' && (
+            <details className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+              <summary className="cursor-pointer font-medium">Or connect with API keys</summary>
+              <div className="mt-3 space-y-3">
+                <p className="text-xs text-slate-500">In your store: WooCommerce → Settings → Advanced → REST API → Add key, with Read/Write permission. Paste both keys here.</p>
+                <Field label="Consumer key">
+                  <input className={input} autoComplete="off" placeholder="ck_…" value={consumerKey} onChange={(e) => setConsumerKey(e.target.value)} />
+                </Field>
+                <Field label="Consumer secret">
+                  <input className={input} type="password" autoComplete="off" placeholder="cs_…" value={consumerSecret} onChange={(e) => setConsumerSecret(e.target.value)} />
+                </Field>
+              </div>
+            </details>
+          )}
 
           <ErrorText>{error}</ErrorText>
-          <button className={`${btn} w-full py-2.5`} disabled={connect.isPending}>{connect.isPending ? 'Connecting…' : look.cta}</button>
+          <button className={`${btn} w-full py-2.5`} disabled={connect.isPending}>{connect.isPending ? 'Connecting…' : usesKeys ? 'Connect with these keys' : look.cta}</button>
           <p className="text-center text-xs text-slate-500">{kind.hint}</p>
-          {channel !== 'bestbuy' && (
+          {channel !== 'bestbuy' && !usesKeys && (
             <p className="rounded-lg bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">
               🔒 You enter your password on {look.host}, never here. We only receive permission to manage your listings.
             </p>

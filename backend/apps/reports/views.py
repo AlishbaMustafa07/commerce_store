@@ -23,8 +23,8 @@ class ReportView(APIView):
 
     def group_by(self, request):
         g = request.query_params.get("group_by", "channel")
-        if g not in ("channel", "sku", "date"):
-            raise ValidationError({"group_by": "Use channel, sku or date."})
+        if g not in ("channel", "sku", "date", "order"):
+            raise ValidationError({"group_by": "Use channel, sku, date or order."})
         return g
 
     @staticmethod

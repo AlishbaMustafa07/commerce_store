@@ -1,36 +1,18 @@
 @import "tailwindcss";
 
 /*
-  Palette: mocha brown, platinum, silver, pale lavender.
-  The whole app is written with Tailwind's "slate" scale, so remapping that scale to
-  warm mocha/platinum tones recolours every screen at once. New named colours are for accents.
+  Palette: navy, near-black and orange on Tailwind's default "slate" greys.
+  The "mocha" and "lavender" names are kept so existing screens pick up these colours.
 */
 @theme {
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
-  --color-mocha: #6f4e37;
-  --color-mocha-dark: #3b2a25;
-  --color-platinum: #e5e4e2;
-  --color-silver: #c0c0c0;
-  --color-lavender: #e6e6fa;
-  --color-lavender-deep: #b9b3e6;
-
-  --color-slate-50: #f7f6f4;
-  --color-slate-100: #efedeb;
-  --color-slate-200: #e5e4e2;
-  --color-slate-300: #cfccc9;
-  --color-slate-400: #a8a29e;
-  --color-slate-500: #857a72;
-  --color-slate-600: #6b5b52;
-  --color-slate-700: #55423a;
-  --color-slate-800: #46332d;
-  --color-slate-900: #3b2a25;
-  --color-slate-950: #2a1d19;
-
-  --color-indigo-50: #f1f0fb;
-  --color-indigo-200: #d6d3f2;
-  --color-blue-100: #e6e6fa;
-  --color-blue-800: #4a4380;
+  --color-mocha: #1f2a44;
+  --color-mocha-dark: #111827;
+  --color-platinum: #e5e7eb;
+  --color-silver: #c0c4cc;
+  --color-lavender: #fff1e6;
+  --color-lavender-deep: #fb923c;
 }
 
 body {

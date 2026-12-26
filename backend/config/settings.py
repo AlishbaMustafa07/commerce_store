@@ -149,6 +149,9 @@ CELERY_BEAT_SCHEDULE = {
 
 CREDENTIALS_KEY = os.environ.get("CREDENTIALS_KEY", "")
 
+# Local demos only: a channel with no app keys opens that channel's own sign-in page. Nothing gets connected.
+DEMO_CHANNEL_LOGIN = DEBUG and os.environ.get("DEMO_CHANNEL_LOGIN") == "1"
+
 # Run Celery tasks inline when no worker/Redis is available (local dev, tests).
 CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_EAGER", "1" if DEBUG else "0") == "1"
 

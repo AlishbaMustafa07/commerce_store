@@ -66,3 +66,14 @@ test('viewers and unknown channels are sent back to the list', async () => {
   page('/channels/connect/nonsense')
   expect(await screen.findByText('channels list')).toBeTruthy()
 })
+
+test('WooCommerce can connect with pasted API keys instead of the approval page', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { account: 7, connected: true } })
+  page('/channels/connect/woocommerce')
+  fireEvent.change(screen.getByLabelText('Store address'), { target: { value: 'shop.example.com' } })
+  fireEvent.change(screen.getByLabelText('Consumer key'), { target: { value: 'ck_1' } })
+  fireEvent.change(screen.getByLabelText('Consumer secret'), { target: { value: 'cs_1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Connect with these keys' }))
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/channels/woocommerce/connect/', { store_url: 'shop.example.com', consumer_key: 'ck_1', consumer_secret: 'cs_1' }))
+  expect(await screen.findByText('channels list')).toBeTruthy()
+})

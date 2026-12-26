@@ -122,6 +122,10 @@ export default function ChannelsPage() {
     onError: (e) => setError(errorMessage(e)),
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['channels'] })
+  // Picking a marketplace goes straight to Amazon or eBay. The sign-in page is only shown if that cannot be done, to say why.
+  const pick = (code) => connect.mutate({ channel: picker, value: code }, {
+    onError: (e) => navigate(`/channels/connect/${picker}?site=${code}`, { state: { error: errorMessage(e) } }),
+  })
 
   const connected = sp.get('connected')
   const failed = sp.get('error')
@@ -175,8 +179,7 @@ export default function ChannelsPage() {
       )}
 
       {picker && canManage && (
-        <MarketplaceModal channel={picker} busy={false} onClose={() => setPicker(null)}
-          onPick={(code) => navigate(`/channels/connect/${picker}?site=${code}`)} />
+        <MarketplaceModal channel={picker} busy={connect.isPending} onClose={() => setPicker(null)} onPick={pick} />
       )}
     </section>
   )

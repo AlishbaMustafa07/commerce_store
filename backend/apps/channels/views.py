@@ -32,6 +32,8 @@ from .serializers import ChannelAccountSerializer, ConfigureSerializer
 from .services import make_state, read_state
 
 MANAGE = {Role.OWNER, Role.ADMIN}
+EBAY_SIGNIN = {"EBAY_US": "com", "EBAY_GB": "co.uk", "EBAY_DE": "de", "EBAY_AU": "com.au", "EBAY_CA": "ca",
+               "EBAY_FR": "fr", "EBAY_IT": "it", "EBAY_ES": "es"}
 FRONT = lambda path: f"{settings.FRONTEND_URL}{path}"  # noqa: E731
 
 
@@ -199,6 +201,10 @@ class ConnectView(APIView):
             except ChannelRequestError as exc:
                 raise ValidationError({"store_url": str(exc)})
             key = url.split("://", 1)[1]
+            consumer_key = str(request.data.get("consumer_key") or "").strip()
+            consumer_secret = str(request.data.get("consumer_secret") or "").strip()
+            if consumer_key or consumer_secret:
+                return self._woocommerce_keys(request, url, consumer_key, consumer_secret)
             account, _ = ChannelAccount.objects.get_or_create(
                 workspace=ws, channel="woocommerce", external_key=key, defaults={"name": key})
             account.settings["store_url"] = url
@@ -212,6 +218,8 @@ class ConnectView(APIView):
             if not valid_shop(shop):
                 raise ValidationError({"shop": "Enter the shop address, like my-shop.myshopify.com."})
             if not settings.SHOPIFY_API_KEY or not settings.SHOPIFY_API_SECRET:
+                if settings.DEMO_CHANNEL_LOGIN:
+                    return Response({"authorize_url": f"https://{shop}/admin"})
                 raise ValidationError("Shopify is not set up on this server yet.")
             account, _ = ChannelAccount.objects.get_or_create(
                 workspace=ws, channel="shopify", external_key=shop, defaults={"name": shop})
@@ -222,6 +230,8 @@ class ConnectView(APIView):
             marketplace = (request.data.get("marketplace") or "EBAY_US").upper()
             if marketplace not in MARKETPLACES:
                 raise ValidationError({"marketplace": "Choose a supported eBay site."})
+            if settings.DEMO_CHANNEL_LOGIN and not (settings.EBAY_CLIENT_ID and settings.EBAY_CLIENT_SECRET and settings.EBAY_RUNAME):
+                return Response({"authorize_url": f"https://signin.ebay.{EBAY_SIGNIN[marketplace]}/"})
             # The real seller is learned when eBay sends them back; until then the key is a placeholder.
             account = ChannelAccount.objects.create(
                 workspace=ws, channel="ebay", name=f"eBay {marketplace[5:]}", country=marketplace[5:7] if len(marketplace) > 6 else "US",
@@ -241,6 +251,34 @@ class ConnectView(APIView):
         audit.log(request.user, ws, "channel.connect_started", account)
         return Response({"account": account.pk, "authorize_url": auth_url})
 
+
+    def _woocommerce_keys(self, request, url, consumer_key, consumer_secret):
+        """The seller pastes a REST API key made in their store. Needs no callback, so it also works
+        when this server has no public address."""
+        ws = request.workspace
+        if not consumer_key.startswith("ck_") or not consumer_secret.startswith("cs_"):
+            raise ValidationError({"consumer_key": "Paste both keys: the consumer key starts with ck_ and the secret with cs_."})
+        key = url.split("://", 1)[1]
+        account, created = ChannelAccount.objects.get_or_create(
+            workspace=ws, channel="woocommerce", external_key=key, defaults={"name": key})
+        account.settings["store_url"] = url
+        connector = get_connector("woocommerce")(account)
+        try:
+            connector.connect_with_keys(url, consumer_key, consumer_secret, secrets.token_urlsafe(32))
+        except ChannelError as exc:
+            if created:
+                account.delete()
+            raise ValidationError({"consumer_key": f"The store did not accept these keys. {exc}"})
+        account.status, account.last_error = ConnectionStatus.CONNECTED, ""
+        account.save(update_fields=["credentials_encrypted", "status", "last_error", "settings"])
+        if settings.BACKEND_URL.startswith("https://"):
+            try:
+                connector.register_webhooks(f"{settings.BACKEND_URL}/api/v1/webhooks/woocommerce/{account.pk}/")
+            except ChannelError as exc:  # scheduled checks still work
+                account.last_error = f"Fast updates are off: {exc}"
+                account.save(update_fields=["last_error"])
+        audit.log(request.user, ws, "channel.connected", account)
+        return Response({"account": account.pk, "connected": True})
 
     def _bestbuy_connect(self, request):
         """Best Buy has no approval page: the seller pastes the marketplace address and an API key from their portal."""
@@ -273,6 +311,8 @@ class ConnectView(APIView):
         if site not in AMAZON_SITES:
             raise ValidationError({"marketplace": "Choose a supported Amazon site."})
         if not (settings.AMAZON_APP_ID and settings.AMAZON_CLIENT_ID and settings.AMAZON_CLIENT_SECRET):
+            if settings.DEMO_CHANNEL_LOGIN and not d.get("amazon_callback_uri"):
+                return Response({"authorize_url": f"{AMAZON_SITES[site][4]}/"})
             raise ValidationError("Amazon is not set up on this server yet.")
         callback = d.get("amazon_callback_uri")
         if not callback:

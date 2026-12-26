@@ -257,3 +257,37 @@ def test_shopify_webhook_and_compliance(auth_client, make_account, api, fake):
     assert api.post(comp, body, content_type="application/json", **topic("shop/redact")).status_code == 200
     assert not ChannelAccount.objects.exists()
     assert set(AuditLog.objects.values_list("action", flat=True)) >= {"shopify.customers.data_request", "shopify.customers.redact", "shopify.shop.redact"}
+
+
+@pytest.mark.django_db
+@responses.activate
+def test_woocommerce_connect_with_pasted_keys(auth_client):
+    c, ws = auth_client()
+    url = "/api/v1/channels/woocommerce/connect/"
+    body = {"store_url": "shop.example.com", "consumer_key": "ck_1", "consumer_secret": "cs_1"}
+    responses.get(f"{WC}/products", json={"code": "woocommerce_rest_cannot_view"}, status=401)
+    assert c.post(url, body, format="json").status_code == 400
+    assert not ChannelAccount.objects.exists()  # wrong keys leave nothing behind
+    responses.replace(responses.GET, f"{WC}/products", json=[], status=200)
+    r = c.post(url, body, format="json")
+    assert r.status_code == 200 and r.data["connected"] is True
+    account = ChannelAccount.objects.get()
+    assert account.status == ConnectionStatus.CONNECTED
+    assert account.get_credentials()["consumer_key"] == "ck_1"
+    assert "cs_1" not in json.dumps(c.get("/api/v1/channels/").data)
+    assert c.post(url, {**body, "consumer_secret": ""}, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_demo_login_opens_the_channel_without_keys_and_connects_nothing(auth_client, settings):
+    settings.AMAZON_APP_ID = settings.EBAY_CLIENT_ID = settings.SHOPIFY_API_KEY = ""
+    c, ws = auth_client()
+    cases = [("amazon", {"marketplace": "UK"}, "https://sellercentral"), ("ebay", {"marketplace": "EBAY_GB"}, "https://signin.ebay.co.uk/"),
+             ("shopify", {"shop": "demo.myshopify.com"}, "https://demo.myshopify.com/admin")]
+    for channel, body, start in cases:
+        settings.DEMO_CHANNEL_LOGIN = True
+        r = c.post(f"/api/v1/channels/{channel}/connect/", body, format="json")
+        assert r.status_code == 200 and r.data["authorize_url"].startswith(start)
+        assert not ChannelAccount.objects.exists()
+    settings.DEMO_CHANNEL_LOGIN = False
+    assert c.post("/api/v1/channels/amazon/connect/", {"marketplace": "UK"}, format="json").status_code == 400

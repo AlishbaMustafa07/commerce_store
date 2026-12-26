@@ -200,7 +200,7 @@ export default function DashboardPage() {
 
       <div className="flex flex-wrap gap-2">
         <Link className={btnGhost} to="/listings">Edit a listing</Link>
-        <Link className={btnGhost} to="/pricing">Pricing rules</Link>
+        <Link className={btnGhost} to="/price-rules">Pricing rules</Link>
         <Link className={btnGhost} to="/orders">View orders</Link>
       </div>
     </section>
