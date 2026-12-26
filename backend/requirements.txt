@@ -20,3 +20,4 @@ pyotp>=2.9
 responses>=0.25
 anthropic>=1.6
 stripe>=17
+pillow>=13

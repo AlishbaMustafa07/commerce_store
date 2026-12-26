@@ -13,7 +13,7 @@ export default function HelpPage() {
       <h1 className="text-2xl font-semibold">Help Center</h1>
       <div className="grid gap-4 md:grid-cols-2">
         {TOPICS.map(([title, text, to]) => (
-          <Link key={title} to={to} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-orange-300">
+          <Link key={title} to={to} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-lavender-deep">
             <h2 className="font-semibold">{title}</h2>
             <p className="mt-1 text-sm text-slate-600">{text}</p>
           </Link>

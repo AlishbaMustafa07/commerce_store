@@ -107,6 +107,24 @@ def test_shopify_connect_flow(auth_client, api):
 
 
 @pytest.mark.django_db
+@responses.activate
+def test_shopify_connects_even_when_it_refuses_order_webhooks(auth_client, api):
+    c, ws = auth_client()
+    state = state_from(c.post("/api/v1/channels/shopify/connect/", {"shop": "demo.myshopify.com"}, format="json").data["authorize_url"])
+    responses.post("https://demo.myshopify.com/admin/oauth/access_token", json={"access_token": "shpat_1", "scope": "read_orders"})
+
+    def gql(request):
+        if "locations" in json.loads(request.body)["query"]:
+            return 200, {}, json.dumps({"data": {"locations": {"nodes": [{"id": "loc1", "name": "Main", "isActive": True}]}}})
+        return 200, {}, json.dumps({"data": {"webhookSubscriptionCreate": {"userErrors": [{"message": "This app is not approved to subscribe to webhook topics containing protected customer data."}]}}})
+    responses.add_callback(responses.POST, GQL, callback=gql)
+    resp = api.get("/api/v1/channels/shopify/callback/", shopify_sign({"code": "abc", "shop": "demo.myshopify.com", "state": state, "timestamp": "1"}))
+    assert resp["Location"] == "https://app.example.com/channels?connected=shopify"
+    account = ChannelAccount.objects.get()
+    assert account.status == ConnectionStatus.CONNECTED and account.last_error == ""
+
+
+@pytest.mark.django_db
 def test_shopify_callback_rejects_bad_signature(auth_client, api):
     c, ws = auth_client()
     r = c.post("/api/v1/channels/shopify/connect/", {"shop": "demo.myshopify.com"}, format="json")

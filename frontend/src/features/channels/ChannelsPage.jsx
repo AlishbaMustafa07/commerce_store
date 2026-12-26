@@ -6,6 +6,7 @@ import { useAuth } from '../../shared/auth/AuthContext'
 import { redirect } from '../../shared/navigation'
 import { ErrorText } from '../../shared/components/ui'
 import ChannelCard from './ChannelCard'
+import ChannelLogo from '../../shared/components/ChannelLogo'
 import { AMAZON_SITES, EBAY_SITES, KINDS } from './channelMeta'
 
 // Look of each channel's card in "Available Integrations".
@@ -39,7 +40,7 @@ const MARKETPLACES = {
   },
 }
 
-function MarketplaceModal({ channel, onClose, onPick, busy }) {
+function MarketplaceModal({ channel, onClose, onPick, busy, error }) {
   const m = MARKETPLACES[channel]
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose()
@@ -84,6 +85,8 @@ function MarketplaceModal({ channel, onClose, onPick, busy }) {
             </div>
           ))}
         </div>
+        {busy && <p role="status" className="px-6 pb-3 text-sm text-slate-500">Taking you to {m.name} to sign in…</p>}
+        {error && <p role="alert" className="mx-6 mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="flex gap-6 border-t border-slate-200 bg-slate-50 px-6 py-4 text-sm text-slate-500">
           <span className="font-semibold">Secure OAuth</span>
           <span>{m.secure}</span>
@@ -169,7 +172,7 @@ export default function ChannelsPage() {
                 onClick={() => (MARKETPLACES[c.id] ? setPicker(c.id) : navigate(`/channels/connect/${c.id}`))}
                 className={`relative flex flex-col items-center rounded-2xl border bg-slate-50 px-4 pb-6 pt-8 text-center shadow-md transition hover:-translate-y-0.5 hover:shadow-lg border-slate-200`}>
                 <span className={`absolute right-3 top-3 rounded-full px-3 py-1 text-sm font-medium ${c.tag === 'OAuth' ? 'bg-amber-100 text-amber-800' : c.tag === 'API key' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'}`}>{c.tag}</span>
-                <span aria-hidden="true" className={`grid h-16 w-16 place-items-center rounded-2xl border text-sm font-bold ${c.box}`}>{c.abbr}</span>
+                <ChannelLogo channel={c.id} size="h-16 w-16" pad="p-3" rounded="rounded-2xl" className="border border-slate-200" />
                 <span className="mt-4 text-xl font-semibold">{KINDS[c.id].label}</span>
                 <span className="mt-3 text-sm text-slate-500">{c.desc}</span>
               </button>

@@ -65,8 +65,34 @@ class Connector(BaseConnector):
     def _creds(self):
         return self.account.get_credentials()
 
-    def gql(self, query, variables=None):
+    def _token_url(self, shop):
+        return f"https://{shop}/admin/oauth/access_token"
+
+    def _store_tokens(self, shop, data, previous=None):
+        """Keep the token, and (for Shopify's expiring offline tokens) the refresh token and when it stops working."""
+        creds = {"shop": shop, "access_token": data["access_token"], "scope": data.get("scope", (previous or {}).get("scope", ""))}
+        if data.get("refresh_token"):
+            creds["refresh_token"] = data["refresh_token"]
+            creds["expires_at"] = (datetime.now(timezone.utc) + timedelta(seconds=int(data.get("expires_in") or 3600))).isoformat()
+        self.account.set_credentials(creds)
+        self.account.save(update_fields=["credentials_encrypted"])
+        return creds
+
+    def _fresh_creds(self):
+        """Shopify no longer accepts non-expiring tokens: the access token lasts an hour and is renewed with the refresh token."""
         c = self._creds()
+        if not c.get("refresh_token") or not c.get("expires_at"):
+            return c
+        if datetime.fromisoformat(c["expires_at"]) - datetime.now(timezone.utc) > timedelta(minutes=2):
+            return c
+        r = call("POST", self._token_url(c["shop"]), json={
+            "client_id": settings.SHOPIFY_API_KEY, "client_secret": settings.SHOPIFY_API_SECRET,
+            "grant_type": "refresh_token", "refresh_token": c["refresh_token"],
+        })
+        return self._store_tokens(c["shop"], r.json(), previous=c)
+
+    def gql(self, query, variables=None):
+        c = self._fresh_creds()
         if not c.get("access_token"):
             raise ChannelRequestError("This shop is not connected.")
         url = f"https://{c['shop']}/admin/api/{settings.SHOPIFY_API_VERSION}/graphql.json"
@@ -95,11 +121,11 @@ class Connector(BaseConnector):
         return f"https://{shop}/admin/oauth/authorize?{query}"
 
     def finish_connect(self, shop, code):
-        r = call("POST", f"https://{shop}/admin/oauth/access_token", json={
+        r = call("POST", self._token_url(shop), json={
             "client_id": settings.SHOPIFY_API_KEY, "client_secret": settings.SHOPIFY_API_SECRET, "code": code,
+            "expiring": 1,  # Shopify rejects non-expiring offline tokens for new apps
         })
-        data = r.json()
-        self.account.set_credentials({"shop": shop, "access_token": data["access_token"], "scope": data.get("scope", "")})
+        self._store_tokens(shop, r.json())
 
     def disconnect(self):
         return None

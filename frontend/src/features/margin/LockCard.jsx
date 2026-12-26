@@ -12,7 +12,7 @@ const Check = () => (
 export default function LockCard({ feature }) {
   return (
     <div className="mx-auto max-w-2xl rounded-2xl bg-white p-8 text-center shadow-xl shadow-slate-900/10">
-      <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-orange-50 text-orange-500">
+      <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-lavender text-mocha">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7" aria-hidden="true">
           <rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" />
         </svg>

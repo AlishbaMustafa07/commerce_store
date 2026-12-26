@@ -5,6 +5,7 @@ import { api, errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/auth/AuthContext'
 import { redirect } from '../../shared/navigation'
 import { ErrorText, Field, btn, input } from '../../shared/components/ui'
+import ChannelLogo from '../../shared/components/ChannelLogo'
 import { AMAZON_SITES, EBAY_SITES, KINDS } from './channelMeta'
 
 // Per-channel look and wording of the sign-in page.
@@ -68,7 +69,7 @@ export default function ChannelConnectPage() {
           onSubmit={(e) => { e.preventDefault(); setError(''); connect.mutate() }}
         >
           <div className="flex flex-col items-center text-center">
-            <span aria-hidden="true" className={`grid h-16 w-16 place-items-center rounded-2xl border text-sm font-bold ${look.box}`}>{look.abbr}</span>
+            <ChannelLogo channel={channel} size="h-16 w-16" pad="p-3" rounded="rounded-2xl" className="border border-slate-200" />
             <h1 className="mt-4 text-2xl font-bold">Sign in to {kind.label}</h1>
             <p className="mt-1 text-sm text-slate-500">Connect your {kind.label} store to start syncing listings, stock and orders.</p>
           </div>

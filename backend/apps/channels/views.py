@@ -1,3 +1,4 @@
+import logging
 import re
 import secrets
 from urllib.parse import urlencode
@@ -32,6 +33,7 @@ from .serializers import ChannelAccountSerializer, ConfigureSerializer
 from .services import make_state, read_state
 
 MANAGE = {Role.OWNER, Role.ADMIN}
+logger = logging.getLogger(__name__)
 EBAY_SIGNIN = {"EBAY_US": "com", "EBAY_GB": "co.uk", "EBAY_DE": "de", "EBAY_AU": "com.au", "EBAY_CA": "ca",
                "EBAY_FR": "fr", "EBAY_IT": "it", "EBAY_ES": "es"}
 FRONT = lambda path: f"{settings.FRONTEND_URL}{path}"  # noqa: E731
@@ -382,11 +384,16 @@ class ShopifyCallback(APIView):
             account.settings.setdefault("locations", [loc["id"] for loc in locations])
             account.settings.setdefault("write_location", locations[0]["id"] if locations else "")
             account.save(update_fields=["settings"])
-            connector.register_webhooks(f"{settings.BACKEND_URL}/api/v1/webhooks/shopify/{account.pk}/")
         except ChannelError as exc:
             account.last_error = str(exc)[:500]
             account.save(update_fields=["last_error", "settings"])
             return fail(str(exc))
+        try:
+            connector.register_webhooks(f"{settings.BACKEND_URL}/api/v1/webhooks/shopify/{account.pk}/")
+        except ChannelError as exc:
+            # Order webhooks need Shopify's "protected customer data" approval, and need a public https address.
+            # Without them new orders are still picked up by the regular order check, so the connection stays fine.
+            logger.warning("Shopify webhooks not registered for account %s: %s", account.pk, exc)
         return HttpResponseRedirect(FRONT("/channels?connected=shopify"))
 
 

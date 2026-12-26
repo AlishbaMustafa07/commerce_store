@@ -91,7 +91,7 @@ function Overview() {
               <h2 className="mb-4 font-semibold">Profit per day</h2>
               <div className="flex h-40 items-end gap-1">
                 {(byDate.data?.rows ?? []).map((r) => (
-                  <div key={r.key} title={`${r.key}: ${money(r.profit, d.currency)}`} className="flex-1 rounded-t bg-orange-400" style={{ height: `${Math.max(2, (Number(r.profit) / max) * 100)}%` }} />
+                  <div key={r.key} title={`${r.key}: ${money(r.profit, d.currency)}`} className="flex-1 rounded-t bg-mocha" style={{ height: `${Math.max(2, (Number(r.profit) / max) * 100)}%` }} />
                 ))}
               </div>
             </div>
@@ -118,7 +118,7 @@ function CrossChannel() {
                     <span>{money(r.profit, d.currency)} · {margin(r)} margin</span>
                   </div>
                   <div className="h-2.5 rounded-full bg-slate-100">
-                    <div className="h-2.5 rounded-full bg-orange-500" style={{ width: `${Math.max(0, (Number(r.profit) / max) * 100)}%` }} />
+                    <div className="h-2.5 rounded-full bg-mocha" style={{ width: `${Math.max(0, (Number(r.profit) / max) * 100)}%` }} />
                   </div>
                 </div>
               ))}
@@ -264,7 +264,7 @@ function Alerts() {
           <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white text-sm shadow-sm">
             {list.map((n) => (
               <li key={n.id} className="flex items-start gap-3 p-4">
-                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-slate-300' : 'bg-orange-500'}`} />
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-slate-300' : 'bg-mocha'}`} />
                 <span className="flex-1">{n.message}</span>
                 <span className="whitespace-nowrap text-slate-500">{when(n.updated_at)}</span>
               </li>
@@ -301,7 +301,7 @@ export default function TrueMarginPage() {
   return (
     <section className="space-y-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-orange-600">True Margin</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-mocha">True Margin</p>
         <h1 className="text-2xl font-semibold">{title}</h1>
         {!['costs', 'alerts'].includes(tab) && <p className="text-sm text-slate-500">Last {DAYS} days</p>}
       </div>

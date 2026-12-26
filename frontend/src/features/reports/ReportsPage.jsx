@@ -33,22 +33,22 @@ export default function ReportsPage() {
       {profit.data?.warnings.map((w) => <p key={w} role="note" className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">{w}</p>)}
       {profit.isSuccess && (
         <div className="space-y-2">
-          <div className="flex flex-wrap gap-6 rounded border border-slate-200 bg-white p-4 text-sm">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Orders" value={profit.data.totals.orders} />
             <Stat label="Units" value={profit.data.totals.units} />
             <Stat label="Sales" value={m(profit.data.totals.revenue)} />
-            <Stat label="Profit" value={m(profit.data.totals.profit)} tone={Number(profit.data.totals.profit) < 0 ? 'text-red-700' : 'text-green-700'} />
-            {profit.data.totals.fees_estimated && <Badge tone="amber">Fees are estimated</Badge>}
+            <Stat label="Profit" value={m(profit.data.totals.profit)} tone={Number(profit.data.totals.profit) < 0 ? 'text-red-700' : 'text-green-700'}
+              note={profit.data.totals.fees_estimated && <Badge tone="amber">Fees are estimated</Badge>} />
           </div>
           {!profit.data.rows.length ? <p className="text-sm text-slate-500">No orders in this period.</p> : (
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[700px] text-left text-sm">
               <thead className="bg-slate-50 text-slate-600">
-                <tr><th className="p-2">{GROUPS.find(([id]) => id === group)[1].replace('By ', '')}</th><th className="p-2">Orders</th><th className="p-2">Units</th><th className="p-2">Sales</th><th className="p-2">Cost</th><th className="p-2">Fees</th><th className="p-2">Shipping</th><th className="p-2">Refunds</th><th className="p-2">Profit</th></tr>
+                <tr><th className="p-2 capitalize">{GROUPS.find(([id]) => id === group)[1].replace('By ', '')}</th><th className="p-2">Orders</th><th className="p-2">Units</th><th className="p-2">Sales</th><th className="p-2">Cost</th><th className="p-2">Fees</th><th className="p-2">Shipping</th><th className="p-2">Refunds</th><th className="p-2">Profit</th></tr>
               </thead>
               <tbody>
                 {profit.data.rows.map((r) => (
                   <tr key={r.key} className="border-t border-slate-100">
-                    <td className="p-2 font-medium">{r.key}</td><td className="p-2">{r.orders}</td><td className="p-2">{r.units}</td>
+                    <td className={`p-2 font-medium ${group === 'channel' ? 'capitalize' : ''}`}>{r.key}</td><td className="p-2">{r.orders}</td><td className="p-2">{r.units}</td>
                     <td className="p-2">{m(r.revenue)}</td><td className="p-2">{m(r.cost)}</td>
                     <td className="p-2">{m(r.fees)}{r.fees_estimated ? ' (est.)' : ''}</td><td className="p-2">{m(r.shipping)}</td><td className="p-2">{m(r.refunds)}</td>
                     <td className={`p-2 font-medium ${Number(r.profit) < 0 ? 'text-red-700' : ''}`}>{m(r.profit)}</td>
@@ -71,8 +71,14 @@ export default function ReportsPage() {
   )
 }
 
-function Stat({ label, value, tone = '' }) {
-  return <div><p className="text-slate-500">{label}</p><p className={`text-lg font-semibold ${tone}`}>{value}</p></div>
+function Stat({ label, value, tone = '', note }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p className="text-sm text-slate-500">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold ${tone}`}>{value}</p>
+      {note && <div className="mt-2">{note}</div>}
+    </div>
+  )
 }
 
 function List({ title, items, detail }) {

@@ -1,18 +1,36 @@
 @import "tailwindcss";
 
 /*
-  Palette: navy, near-black and orange on Tailwind's default "slate" greys.
-  The "mocha" and "lavender" names are kept so existing screens pick up these colours.
+  Palette: soft blue. The app is written with Tailwind's "slate" scale, so remapping that scale to
+  cool blue-greys recolours every screen at once. The "mocha" names are kept for the primary colour
+  (buttons, active states) but they are blue now; "lavender" is the pale blue highlight.
 */
 @theme {
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
-  --color-mocha: #1f2a44;
-  --color-mocha-dark: #111827;
-  --color-platinum: #e5e7eb;
-  --color-silver: #c0c4cc;
-  --color-lavender: #fff1e6;
-  --color-lavender-deep: #fb923c;
+  --color-mocha: #4a78c2;
+  --color-mocha-dark: #1f3a63;
+  --color-platinum: #e3ebf6;
+  --color-silver: #c3cfe0;
+  --color-lavender: #dce9fb;
+  --color-lavender-deep: #9fc0f0;
+
+  --color-slate-50: #f5f8fc;
+  --color-slate-100: #ecf1f8;
+  --color-slate-200: #e0e8f3;
+  --color-slate-300: #c9d5e6;
+  --color-slate-400: #9aabc4;
+  --color-slate-500: #6f819c;
+  --color-slate-600: #566a88;
+  --color-slate-700: #3f5273;
+  --color-slate-800: #2c3f5f;
+  --color-slate-900: #1f3050;
+  --color-slate-950: #14213a;
+
+  --color-indigo-50: #eef4fd;
+  --color-indigo-200: #cfe0f8;
+  --color-blue-100: #dce9fb;
+  --color-blue-800: #2d5aa0;
 }
 
 body {
